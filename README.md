@@ -11,11 +11,11 @@
 <p align="center">
   <a href="https://gg333.github.io/archi/"><strong>Website</strong></a>
   ·
-  <a href="https://github.com/gg333/archi/releases/latest"><strong>Download Archi for Mac</strong></a>
+  <a href="https://github.com/gg333/archi/releases/download/v0.8.0/Archi_0.8.0_universal.dmg"><strong>Download Archi 0.8.0 for Mac</strong></a>
 </p>
 
 <p align="center">
-  <img src="website/assets/archi-window.jpg" width="980" alt="Archi 0.6.1 browsing a fictional sample archive with filename and file-type filters">
+  <img src="website/assets/archi-080.png" width="980" alt="Archi 0.8.0 showing two tabs and a sample PDF in the Inspector">
 </p>
 
 Archi makes it easy to open, create, inspect, test, modify, and safely extract

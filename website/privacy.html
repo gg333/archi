@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#17191d" media="(prefers-color-scheme: dark)">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="canonical" href="https://gg333.github.io/archi/privacy.html">
-  <link rel="stylesheet" href="assets/styles.css?v=07">
+  <link rel="stylesheet" href="assets/styles.css?v=08">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -30,7 +30,7 @@
         <a href="https://github.com/gg333/archi">GitHub</a>
       </nav>
       <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation menu"><span></span><span></span><span></span></button>
-      <a class="button button-primary header-download" href="https://github.com/gg333/archi/releases/download/v0.6.1/Archi_0.6.1_universal.dmg" data-download-link>Download</a>
+      <a class="button button-primary header-download" href="https://github.com/gg333/archi/releases/download/v0.8.0/Archi_0.8.0_universal.dmg" data-download-link>Download</a>
     </div>
   </header>
 
@@ -42,7 +42,7 @@
           Back to the Archi site
         </a>
         <h1>Privacy statement</h1>
-        <p class="doc-meta"><strong>Effective date:</strong> with the release of Archi 0.6.0</p>
+        <p class="doc-meta"><strong>Effective date:</strong> 16 December 2026 · Archi 0.8.0</p>
       </header>
 
       <article class="doc-body">
@@ -103,11 +103,10 @@
           left behind is cleaned on startup.
         </p>
         <p>
-          Opening, previewing, or dragging an archived file into Finder extracts only that
+          Opening or previewing an archived file extracts only that
           regular file to <code>~/Library/Caches/com.nitivar.archi/Previews/</code> inside a
           random, owner-only directory. Open and Quick Look have a default size limit of
-          100&nbsp;MiB, configurable up to 1&nbsp;GiB; dragging a file out uses the extraction
-          limit instead. These copies are removed when Archi quits and again at the next
+          100&nbsp;MiB, configurable up to 1&nbsp;GiB. Dragging files and folders to Finder uses the same private cache and the extraction size limit. These copies are removed when Archi quits and again at the next
           launch.
         </p>
         <p>
@@ -116,12 +115,13 @@
           dispatched. A request Archi cannot handle is shown to you rather than dropped.
         </p>
 
+        <h2>Column preferences</h2>
+        <p>Archi saves column visibility, order and widths locally in the app’s webview. These preferences contain no archive names or search terms.</p>
+
         <h2>Passwords</h2>
         <p>
           Passwords are never saved in settings or history and are not placed in process
-          arguments or diagnostics. So that you are not asked repeatedly, the password for
-          the archive you have open is kept in memory until you close that archive, open
-          another, or quit Archi. Passwords for archives handled from Finder without being
+          arguments or diagnostics. Each tab keeps its archive password in memory until you close the tab or quit Archi. Passwords for archives handled from Finder without being
           opened are used for that operation only.
         </p>
 
@@ -135,7 +135,7 @@
 
         <h2>Network access and updates</h2>
         <p>
-          Archi 0.6.1 does not contain an automatic updater or network-based archive
+          Archi 0.8.0 does not contain an automatic updater or network-based archive
           features. Apple may perform its own Gatekeeper and notarization checks when you
           download or open a signed application; those checks are provided by macOS, not
           Archi telemetry.

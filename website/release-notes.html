@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Archi release notes · 0.7 preview and 0.6.1 download</title>
-  <meta name="description" content="Explore the Archi 0.7 preview, including Finder preferences and one-click extraction. Archi 0.6.1 remains the current Mac download.">
+  <title>Archi release notes · 0.8.0 for Mac</title>
+  <meta name="description" content="Download Archi 0.8.0 for Mac and verify the installer. Explore tabs, batch extraction, advanced search and the Inspector.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#17191d" media="(prefers-color-scheme: dark)">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="canonical" href="https://gg333.github.io/archi/release-notes.html">
-  <link rel="stylesheet" href="assets/styles.css?v=07">
+  <link rel="stylesheet" href="assets/styles.css?v=08">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -30,7 +30,7 @@
         <a href="https://github.com/gg333/archi">GitHub</a>
       </nav>
       <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation menu"><span></span><span></span><span></span></button>
-      <a class="button button-primary header-download" href="https://github.com/gg333/archi/releases/download/v0.6.1/Archi_0.6.1_universal.dmg" data-download-link>Download</a>
+      <a class="button button-primary header-download" href="https://github.com/gg333/archi/releases/download/v0.8.0/Archi_0.8.0_universal.dmg" data-download-link>Download</a>
     </div>
   </header>
 
@@ -42,12 +42,23 @@
           Back to the Archi site
         </a>
         <h1>Archi release notes</h1>
-        <p class="doc-meta"><a href="#stable">Current download · 0.6.1</a> &nbsp; / &nbsp; <a href="#preview">In testing · 0.7.0</a></p>
+        <p class="doc-meta"><a href="#stable">Current release · 0.8.0</a> &nbsp; / &nbsp; <a href="#verify">Verify download</a> &nbsp; / &nbsp; <a href="#previous">Previous releases</a></p>
       </header>
 
       <article class="doc-body">
-        <h2 id="preview">Archi 0.7.0 preview</h2>
-        <p>Version 0.7.0 is in testing. The Download button links to the <a href="#stable">0.6.1 release</a>.</p>
+        <h2 id="stable">Archi 0.8.0 · 16 December 2026</h2>
+        <p>One universal disk image for Apple Silicon and Intel Macs running macOS 13 or later. Quit Archi, open the DMG and drag Archi into Applications. Choose Replace to upgrade.</p>
+        <p><a class="button button-primary" href="https://github.com/gg333/archi/releases/download/v0.8.0/Archi_0.8.0_universal.dmg" data-download-link>Download Archi 0.8.0</a></p>
+        <h2>What’s new</h2>
+        <ul>
+          <li><strong>Archive tabs.</strong> Open several archives from Finder or press ⌘T. Use Control–Tab to switch and ⌘W to close the current tab. Test Archive moves to ⇧⌘T.</li>
+          <li><strong>Batch jobs.</strong> Extract or test several archives in sequence, see the result for each one and retry unfinished items.</li>
+          <li><strong>Drag to Finder.</strong> Copy multiple files or whole folders in one drag.</li>
+          <li><strong>Search.</strong> Filter by extension, size and modification date in a folder or across the archive. Use Show in Folder to locate a match.</li>
+          <li><strong>Inspector and columns.</strong> Check compression savings and the last integrity test, or select a file for details and Quick Look. Right-click a column header to choose and reorder columns. Drag the dividers to resize them.</li>
+        </ul>
+        <h2 id="preview">Finder and extraction improvements</h2>
+        <p>This release also includes the changes tested in the 0.7 preview.</p>
         <ul>
           <li><strong>Finder.</strong> Choose whether opening an archive browses it, extracts it or asks you each time. Finder requests wait for startup and active jobs to finish.</li>
           <li><strong>Extraction.</strong> Click Extract for the selection or the entire archive. Use the arrow for another destination. Open Folder takes you to the resulting files.</li>
@@ -56,113 +67,18 @@
           <li><strong>File changes.</strong> Archi checks for edits on disk before rewriting an archive and rechecks approved replacements before saving. If extraction stops partway through installation, check the reported destination for completed files before retrying.</li>
           <li><strong>Large archives.</strong> Archi reads listing records individually and limits the metadata it processes. These limits are separate from the expanded file size limit.</li>
         </ul>
-        <p><a href="./index.html#preview">See the interface preview</a></p>
-        <h2 id="stable">Archi 0.6.1 · Current download</h2>
-        <p>The universal Mac installer is signed with a Developer ID and notarized by Apple. See the verification details below for the checks completed on this release.</p>
-        <p><a class="button button-primary" href="https://github.com/gg333/archi/releases/download/v0.6.1/Archi_0.6.1_universal.dmg" data-download-link>Download Archi 0.6.1</a></p>
-
-        <h2>Fixed in 0.6.1</h2>
-        <ul>
-          <li>The Ratio column shows 0% for an entry stored larger than its original size, such as a tiny or encrypted file, instead of a cut-off negative number.</li>
-        </ul>
-
-        <h2>Highlights of 0.6</h2>
-        <ul>
-          <li>Open compressed tarballs (.tar.gz, .tar.bz2, .tar.xz, .tar.zst) straight to their contents, and extract, preview, or drag files from them.</li>
-          <li>Extract archives that contain links: symbolic links are left out and counted, and hard links are extracted as copies of the file they name.</li>
-          <li>Add files into the folder you are viewing inside a ZIP or 7z archive, and replace an existing file after confirming.</li>
-          <li>Enter an archive&#x27;s password once; Archi remembers it in memory until the archive is closed.</li>
-          <li>Cancel a slow open, with a progress shelf that appears only when opening takes a while.</li>
-          <li>Drop an archive on the window to open it. Dropping several asks before extracting them next to the originals.</li>
-          <li>Drag large files and scripts out to Finder; drag-out now follows extraction rules instead of preview rules.</li>
-          <li>Scroll through a folder instead of paging, with Command-A selecting every item in it.</li>
-          <li>Use a standard menu bar: About and Settings in the application menu, a new Archive menu, an Open Recent submenu, and items that disable when they do not apply.</li>
-          <li>See recent archives on the welcome screen.</li>
-        </ul>
-
-        <h2>Finder and desktop</h2>
-        <ul>
-          <li>Finder&#x27;s Extract Here, Extract to Folder, Test, and Compress to ZIP no longer replace the archive you are browsing.</li>
-          <li>Extracting from Finder puts an archive with several top-level items into a new folder named after it.</li>
-          <li>A Finder selection of several archives continues past a password prompt or a damaged archive and ends with a summary.</li>
-          <li>A Finder request Archi cannot handle is shown instead of being dropped, and selections of up to 1,000 items are accepted.</li>
-          <li>Quitting or closing the window while an operation runs asks first.</li>
-        </ul>
-
-        <h2>Fixes</h2>
-        <ul>
-          <li>Passwords that happen to appear in the archive&#x27;s name or path are accepted.</li>
-          <li>File names such as aux.c, con.txt, or a name ending in a dot no longer block an archive on macOS.</li>
-          <li>Extraction and archive creation work on exFAT and FAT drives.</li>
-          <li>Extraction and creation stage on the destination&#x27;s volume and move finished files into place instead of writing them twice.</li>
-          <li>Keyboard shortcuts no longer start a second operation while one is running, and Command-A and Command-C work normally in the filter field.</li>
-          <li>New Archive replaces an existing file once the save panel has confirmed it, and can replace an existing split-volume set after asking.</li>
-          <li>Large selections are prepared quickly before extraction or deletion.</li>
-          <li>Cancelling an archive edit no longer leaves a hidden temporary copy beside the archive.</li>
-          <li>A deleted or unmounted default extraction folder no longer prevents settings from loading.</li>
-        </ul>
-
-        <h2>Interface</h2>
-        <ul>
-          <li>Errors in New Archive and Settings appear inside the dialog.</li>
-          <li>Right-clicking a selected row keeps the selection and acts on all of it.</li>
-          <li>Error, change, and progress banners sit beneath the toolbar; error titles are plain language.</li>
-          <li>Dates are shown in your locale, sizes use the same units as Finder, and long names no longer push columns out of view.</li>
-          <li>The sidebar follows navigation, and the context menu can be opened and used from the keyboard.</li>
-          <li>Encrypted entries show a lock beside the name in place of the Encrypted column.</li>
-        </ul>
-
-        <h2>Behaviour that changed</h2>
-        <ul>
-          <li>Dropping a single archive opens it; in 0.5.0 it was extracted beside the original.</li>
-          <li>The password for the open archive is kept in memory until it is closed; in 0.5.0 it was kept for one operation only. See Privacy.</li>
-          <li>Copies made for Open, Quick Look, and drag-out are removed when Archi quits and at launch, instead of after about 24 hours.</li>
-          <li>File &gt; Open Recent is a submenu; the Open Recent dialog is gone.</li>
-        </ul>
-
-        <h2>Security and privacy</h2>
-        <ul>
-          <li>The <a href="./security.html">security design</a> is rewritten for this release, including link handling, staging on the destination volume, the exFAT rename fallback, password handling, and drag-out rules.</li>
-          <li><a href="./privacy.html">Privacy</a> now describes the in-memory password, preview copy cleanup, and the hidden staging folder used on other volumes.</li>
-          <li>On exFAT and FAT volumes a file cannot be installed atomically without replacement; Archi checks that the name is free and then renames.</li>
-        </ul>
-
-        <h2>Distribution</h2>
-        <ul>
-          <li>Product: Archi 0.6.1</li>
-          <li>Bundle identifier: <code>com.nitivar.archi</code></li>
-          <li>Minimum system: macOS 13</li>
-          <li>Build architecture: universal Apple Silicon and Intel</li>
-          <li>Archive engine: official 7-Zip 26.02 universal macOS binary</li>
-          <li>Packaging: Developer-ID-signed, notarized, and stapled DMG with hardened runtime</li>
-        </ul>
-
-        <p>
-          See <a href="./formats.html">supported formats</a>,
-          <a href="https://github.com/gg333/archi/blob/main/docs/KNOWN_LIMITATIONS.md">known limitations</a>,
-          <a href="./privacy.html">privacy</a>, and the
-          <a href="https://github.com/gg333/archi/blob/main/THIRD_PARTY_NOTICES.md">third-party notices</a>.
-        </p>
-
-        <h2>Verification</h2>
-        <ul>
-          <li>Final artifact: <code>Archi_0.6.1_universal.dmg</code></li>
-          <li>SHA-256: <code>2a8d588e145d106560ad4e32954056f8b867d2305ce0f4c13bc1c4b8622d9d5d</code></li>
-          <li>Apple notarization: app submission <code>7665bc00-8b6f-4513-a1f8-e430d050e54c</code> and DMG submission <code>2786b91d-a86b-4e23-abc4-73f018e25567</code>, both accepted</li>
-          <li>TypeScript/Vite production build and frontend tests</li>
-          <li>Rust formatting, strict Clippy, unit, engine-contract, and security tests</li>
-          <li>100,000-entry listing and selection gates, and the 1,000-operation real-engine stress gate</li>
-          <li>Universal Mach-O verification for Archi and the bundled <code>7zz</code></li>
-          <li>Deep strict code-signature verification</li>
-          <li>Apple notarization, stapling, and Gatekeeper assessment of the app and the DMG</li>
-          <li>Release verifier (<code>pnpm verify:macos</code>) against the <code>v0.6.1</code> tag</li>
-        </ul>
-        <p>
-          Checked on the installed 0.6.0 app, which differs from 0.6.1 only by the Ratio display fix: opening archives with Archi closed and already running; the Extract Here, Test, Compress to ZIP, and Compress with Options Finder Services; the destination prompt of Extract to Folder; and the refusal to quit during a running job. The Ratio fix was checked in the 0.6.1 app.
-        </p>
-        <p>
-          Not yet performed and not claimed here: Copy Path, creating, previewing, and modifying archives inside the app, cancellation and conflict handling, menus and keyboard shortcuts, drag-out, choosing a destination in Extract to Folder, and the clean-machine installation, upgrade, and uninstall checks. The artifact was built from the commit immediately before this record; the two differ only in these release notes and the screenshot, neither of which is packaged into the app.
-        </p>
+        <p><a href="./index.html#preview">Explore the interface</a></p>
+        <h2>Reliability and security</h2>
+        <p>Archi now checks that both the Apple Silicon and Intel builds include the startup screen. Archi acquires a lock before marking a temporary folder for cleanup. This release also updates JSON, URL, cookie and Zstandard dependencies.</p>
+        <h2 id="verify">Verify your download</h2>
+        <p>Apple accepted both the app and the disk image for notarization. Both carry stapled tickets and Developer ID signatures. The release checks cover Gatekeeper, the bundled 7-Zip engine, both processor architectures, the startup files and all five Finder Services registrations.</p>
+        <p>To check the downloaded file, run this command in Terminal and compare the result with the SHA-256 below.</p>
+        <p><code>shasum -a 256 ~/Downloads/Archi_0.8.0_universal.dmg</code></p>
+        <p>SHA-256<br><code>d45b33f0da34403775e37cf730fc4dadd973e27281f3db3f5f94743d3646e8aa</code></p>
+        <p><a href="https://github.com/gg333/archi/releases/tag/v0.8.0">GitHub release and checksums</a> · <a href="https://github.com/gg333/archi/blob/v0.8.0/docs/KNOWN_LIMITATIONS.md">Known limitations</a></p>
+        <h2 id="previous">Previous releases</h2>
+        <p><a href="https://github.com/gg333/archi/releases/tag/v0.6.1">Archi 0.6.1</a> fixed the compression ratio display for files that grew during compression. The 0.6 series added direct browsing of compressed TAR archives and improved handling of links.</p>
+        <p><a href="https://github.com/gg333/archi/releases">All releases on GitHub</a></p>
       </article>
     </div>
   </main>
