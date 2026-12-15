@@ -7,7 +7,7 @@ import type { Settings, ShellRequest } from "./types";
 import App from "./App";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "0.7.0" }));
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "0.8.0" }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ setTitle: async () => {} }) }));
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }) }));
@@ -42,6 +42,96 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("Archi workflows", () => {
+  it("opens Finder selections in tabs and restores the search and selection on close", async () => {
+    queue("open"); requests[0].paths.push("/tmp/b.zip");
+    command.mockImplementation(async (cmd,args) => {
+      if (cmd === "take_shell_requests") return requests.splice(0, 1);
+      if (cmd === "open_archive" && (args as {path:string}).path === "/tmp/b.zip") return {...archiveDocumentContract, path:"/tmp/b.zip", name:"b.zip"};
+      return responses[cmd];
+    });
+    render(<App />);
+    await screen.findByRole("button", {name:"Close b.zip"});
+    fireEvent.change(screen.getByRole("searchbox"), {target:{value:"file"}});
+    fireEvent.click(await screen.findByText("file.txt"));
+    fireEvent.click(screen.getByRole("button", {name:"quarter.v2.tar.gz"}));
+    expect(screen.getByRole("searchbox")).toHaveProperty("value","");
+    fireEvent.keyDown(window, {key:"w", metaKey:true});
+    expect(calls("release_archive")).toEqual([{path}]);
+    expect(screen.getByRole("searchbox")).toHaveProperty("value","file");
+    expect(await screen.findByRole("button", {name:"Extract 1 selected"})).toBeTruthy();
+  });
+
+  it("resumes after a password prompt, isolates passwords and forgets a closed tab", async () => {
+    queue("open"); requests[0].paths.push("/tmp/b.zip");
+    command.mockImplementation(async (cmd,args) => {
+      if (cmd === "take_shell_requests") return requests.splice(0, 1);
+      if (cmd === "open_archive") {
+        const input = args as {path:string; password?:string};
+        if (input.path === "/tmp/b.zip") return {...archiveDocumentContract, path:input.path, name:"b.zip"};
+        if (!input.password) throw {code:"password_required", message:"Encrypted"};
+      }
+      return responses[cmd];
+    });
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText("Password"), {target:{value:"secret"}});
+    fireEvent.click(screen.getByText("Continue"));
+    await screen.findByRole("button",{name:"Close b.zip"});
+    expect(calls("open_archive").map(args => (args as {password?:string}).password)).toEqual([undefined,"secret",undefined]);
+    fireEvent.click(screen.getByRole("button",{name:"quarter.v2.tar.gz"}));
+    fireEvent.click(screen.getByRole("button",{name:"Extract all"}));
+    await waitFor(() => expect(calls("start_extract")[0]).toMatchObject({path,password:"secret"}));
+    fireEvent.click(screen.getByRole("button",{name:"Close quarter.v2.tar.gz"}));
+    queue("open");
+    expect(await screen.findByLabelText("Password")).toHaveProperty("value","");
+  });
+
+  it("passes complete multi-file selections to the native drag preparer", async () => {
+    queue("open");
+    responses.entry_page = {...entryPageContract, total:2, entries:[archiveEntryContract,{...archiveEntryContract,path:"photos",isDirectory:true}]};
+    responses.prepare_archive_selection = ["/private/a","/private/b"];
+    responses.entry_icons = {txt:"data:image/png;base64,AA=="};
+    render(<App />);
+    fireEvent.click(await screen.findByText("file.txt"));
+    fireEvent.click(screen.getByText("photos"), {metaKey:true});
+    fireEvent.dragStart(screen.getByText("photos"));
+    expect(calls("prepare_archive_selection")).toEqual([expect.objectContaining({path,entries:["folder/file.txt","photos"]})]);
+    await act(async () => {});
+  });
+
+  it("retries only the failed archive in a Finder batch", async () => {
+    queue("extract_here"); requests[0].paths.push("/tmp/b.zip");
+    let fail = true;
+    command.mockImplementation(async (cmd,args) => {
+      if (cmd === "take_shell_requests") return requests.splice(0, 1);
+      if (cmd === "start_extract" && (args as {path:string}).path === path && fail) {
+        fail = false; throw {code:"bad_archive",message:"Damaged archive"};
+      }
+      return responses[cmd];
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByText("Retry unfinished"));
+    await waitFor(() => expect(calls("start_extract")).toHaveLength(3));
+    expect(calls("start_extract")[2]).toMatchObject({path});
+  });
+
+  it("applies advanced filters to paged selection and displays file metadata", async () => {
+    queue("open"); responses.entry_page = {...entryPageContract,total:350};
+    responses.view_entry_paths = ["folder/file.txt"];
+    render(<App />);
+    fireEvent.click(await screen.findByText("Filters"));
+    fireEvent.change(screen.getByLabelText("Extension"),{target:{value:"txt"}});
+    fireEvent.change(screen.getByLabelText("Minimum KB"),{target:{value:"1.5"}});
+    await screen.findByText("file.txt");
+    fireEvent.keyDown(window,{key:"a",metaKey:true});
+    expect(calls("view_entry_paths")[0]).toMatchObject({filters:{extension:"txt",minBytes:1500}});
+    fireEvent.click(screen.getByText("Inspector"));
+    await screen.findByText("Quick Look");
+    fireEvent.contextMenu(screen.getByRole("columnheader",{name:/Name/}));
+    fireEvent.click(screen.getByRole("checkbox",{name:"CRC"}));
+    fireEvent.click(screen.getByText("Done"));
+    expect(screen.getByRole("columnheader",{name:"CRC"})).toBeTruthy();
+  });
+
   it("opens for browsing by default and extracts only selected rows with one click", async () => {
     queue("open"); render(<App />);
     fireEvent.click(await screen.findByText("file.txt"));

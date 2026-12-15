@@ -5,6 +5,7 @@ export interface ArchiveEntry {
   packedSize: number | null;
   modified: string | null;
   encrypted: boolean;
+  crc: string | null;
   method: string | null;
   isLink: boolean;
   linkTarget: string | null;
@@ -16,6 +17,7 @@ export interface ArchiveDocument {
   path: string;
   name: string;
   engineVersion: string;
+  folderCount: number;
   entryCount: number;
   archiveBytes: number | null;
   totalBytes: number;

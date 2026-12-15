@@ -19,6 +19,14 @@ issue.
   archives.
 - [ ] Confirm cancellation, conflict handling, and destination reveal behavior.
 
+## Archive workspace
+
+- [ ] Open multiple archives through Finder and the tab strip. Check tab switching, separate passwords, keyboard shortcuts and changes made on disk in an inactive tab.
+- [ ] Drag a folder and a file together to Finder. Verify nested contents, quarantine and permissions. Check that an unsafe link prevents the handoff.
+- [ ] Run a batch with a good archive, a damaged archive and an encrypted one. Check cancellation, password prompts and retry of unfinished items.
+- [ ] Combine date, size and extension filters across multiple pages. Verify the selected paths and the parent folder shown for nested matches.
+- [ ] Resize and reorder columns, relaunch and check persistence. Check the Inspector after a test and after editing the archive.
+
 ## Finder Services
 
 Test all five entries after every executable, product-name, bundle, or

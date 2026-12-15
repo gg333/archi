@@ -1,3 +1,13 @@
+# Archi 0.8.0 · In development
+
+- Use **⌘T** to open one or more archives in tabs, **Control–Tab** to cycle through them and **⌘W** to close the active tab. Test Archive moves to **⇧⌘T**. Drop archives on the tab strip to browse them. Finder’s Browse action now opens all selected archives.
+- Each tab keeps its folder history, filters, sort order and selection. Closing it drops the archive index and any remembered password.
+- Drag a selection of files or folders to Finder. A selection containing unsafe links or exceeding the extraction limit stops before the handoff. Use Extract to review warnings.
+- Choose **Batch Extract or Test** on the welcome screen or under More. Review each result, open the output folders and retry unfinished items. Jobs run one at a time.
+- In **Filters**, narrow a filename search to the current folder or search across the archive. Combine an extension with size and modification date ranges. Right-click a nested match and choose **Show in Folder**.
+- Right-click a column header to choose or reorder columns, including compressed size, ratio, encryption, method and CRC. Drag header dividers to resize. Archi remembers column preferences locally.
+- Toggle **Inspector** for sizes, savings, volume count and the latest integrity test in this session. Select a file to see its details and access Quick Look.
+
 # Archi 0.7.0 · Local preview
 
 This build is for local testing. The public download still points to the previous release.

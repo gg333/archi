@@ -125,6 +125,23 @@ export function jobStatus(): Promise<JobSnapshot | null> {
   return invoke("job_status");
 }
 
+export interface SearchFilters {
+  currentFolder?: boolean;
+  extension?: string;
+  minBytes?: number;
+  maxBytes?: number;
+  from?: string;
+  through?: string;
+}
+
+export function releaseArchive(path: string): Promise<void> {
+  return invoke("release_archive", { path });
+}
+
+export function prepareArchiveSelection(path: string, entries: string[], password?: string): Promise<string[]> {
+  return invoke("prepare_archive_selection", { path, entries, password });
+}
+
 export function entryPage(
   path: string,
   folder: string,
@@ -135,6 +152,7 @@ export function entryPage(
   page: number,
   pageSize: number,
   showHidden: boolean,
+  filters?: SearchFilters,
 ): Promise<EntryPage> {
   return invoke("entry_page", {
     path,
@@ -145,6 +163,7 @@ export function entryPage(
     descending,
     page,
     pageSize,
+    filters,
     showHidden,
   });
 }
@@ -155,8 +174,9 @@ export function entryPaths(
   query: string,
   fileType: string,
   showHidden: boolean,
+  filters?: SearchFilters,
 ): Promise<string[]> {
-  return invoke("view_entry_paths", { path, folder, query, fileType, showHidden });
+  return invoke("view_entry_paths", { path, folder, query, filters, fileType, showHidden });
 }
 
 export function archiveFolders(path: string, folder: string, showHidden: boolean): Promise<ArchiveFolder[]> {

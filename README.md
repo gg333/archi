@@ -22,6 +22,10 @@ Archi makes it easy to open, create, inspect, test, modify, and safely extract
 archives without sending your files anywhere. It runs locally and uses the
 bundled 7-Zip 26.02 engine for archive operations.
 
+## 0.8.0 development build
+
+The [development notes](docs/RELEASE_NOTES.md) cover tabs, batch extraction and testing, multi-item drag-out, advanced search, custom columns and the Inspector. These features are being tested locally. The download above is the public 0.6.1 release.
+
 ## Features
 
 - Browse, filter by filename or file type, sort, and test archives before extracting them.

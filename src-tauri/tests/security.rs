@@ -24,6 +24,7 @@ fn entry(path: &str, is_directory: bool) -> ArchiveEntry {
         modified: None,
         encrypted: false,
         method: None,
+        crc: None,
         is_link: false,
         link_target: None,
         hard_link: false,

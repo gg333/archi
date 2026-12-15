@@ -1,4 +1,4 @@
-# Archi 0.6.1 known limitations
+# Archi 0.8.0 development limitations
 
 ## Platform and distribution
 
@@ -18,6 +18,12 @@
 - Entry names containing line breaks are rejected because the bundled engine's technical text listing cannot represent them safely.
 - ACLs, ownership, macOS extended attributes, and platform-specific metadata may not round-trip across every format.
 - Some recognized formats and compression/encryption methods remain engine-dependent. See [Supported formats](SUPPORTED_FORMATS.md).
+
+## Tabs and Finder
+
+- Each tab holds its own entry index in memory. Closing unused tabs releases those indexes.
+- Drag-out copies selections to Finder. Direct transfer between archive tabs is unsupported.
+- Inspector format labels are based on the filename. Folder counts cover explicit directory entries. Packed size and savings may be unavailable for split archives.
 
 ## Performance and jobs
 

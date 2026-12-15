@@ -11,7 +11,7 @@ use std::{
 const MAX_PAGE_SIZE: usize = 500;
 
 #[derive(Clone, Default)]
-pub(crate) struct ArchiveStore(Arc<Mutex<Option<OpenArchive>>>);
+pub(crate) struct ArchiveStore(Arc<Mutex<BTreeMap<PathBuf, OpenArchive>>>);
 
 struct OpenArchive {
     path: PathBuf,
@@ -28,6 +28,7 @@ pub(crate) struct ArchiveDocument {
     pub name: String,
     pub engine_version: String,
     pub entry_count: usize,
+    pub folder_count: usize,
     pub total_bytes: u64,
     pub archive_bytes: Option<u64>,
     pub encrypted: bool,
@@ -68,7 +69,23 @@ pub(crate) struct ArchiveFolder {
     pub has_children: bool,
 }
 
+#[derive(Default, Debug, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct SearchFilters {
+    current_folder: bool,
+    extension: String,
+    min_bytes: Option<u64>,
+    max_bytes: Option<u64>,
+    from: Option<String>,
+    through: Option<String>,
+}
+
 impl ArchiveStore {
+    pub(crate) fn release(&self, path: &str) -> Result<(), ArchiveError> {
+        self.0.lock().map_err(lock_error)?.remove(Path::new(path));
+        Ok(())
+    }
+
     #[cfg(test)]
     pub(crate) fn install(
         &self,
@@ -106,11 +123,14 @@ impl ArchiveStore {
             .map(|value| value.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.clone());
         let document = summary(&path, &name, &engine_version, &entries);
-        *self.0.lock().map_err(lock_error)? = Some(OpenArchive {
-            path: path_buf,
-            entries: entries.into(),
-            fingerprint,
-        });
+        self.0.lock().map_err(lock_error)?.insert(
+            path_buf.clone(),
+            OpenArchive {
+                path: path_buf,
+                entries: entries.into(),
+                fingerprint,
+            },
+        );
         Ok(document)
     }
 
@@ -133,6 +153,7 @@ impl ArchiveStore {
         path: &str,
         folder: &str,
         query: &str,
+        filters: &SearchFilters,
         file_type: &str,
         sort: SortKey,
         descending: bool,
@@ -149,6 +170,7 @@ impl ArchiveStore {
             &entries,
             folder,
             query,
+            filters,
             file_type,
             sort,
             descending,
@@ -164,6 +186,7 @@ impl ArchiveStore {
         path: &str,
         folder: &str,
         query: &str,
+        filters: &SearchFilters,
         file_type: &str,
         show_hidden: bool,
     ) -> Result<Vec<String>, ArchiveError> {
@@ -172,7 +195,14 @@ impl ArchiveStore {
             let guard = self.0.lock().map_err(lock_error)?;
             Arc::clone(&current(&guard, path)?.entries)
         };
-        Ok(view_paths(&entries, folder, query, file_type, show_hidden))
+        Ok(view_paths(
+            &entries,
+            folder,
+            query,
+            filters,
+            file_type,
+            show_hidden,
+        ))
     }
 
     pub(crate) fn folders(
@@ -197,11 +227,14 @@ impl ArchiveStore {
 
     #[cfg(test)]
     fn install_for_test(&self, path: PathBuf, entries: Vec<ArchiveEntry>) {
-        *self.0.lock().unwrap() = Some(OpenArchive {
-            fingerprint: fingerprint(&path).unwrap(),
-            path,
-            entries: entries.into(),
-        });
+        self.0.lock().unwrap().insert(
+            path.clone(),
+            OpenArchive {
+                fingerprint: fingerprint(&path).unwrap(),
+                path,
+                entries: entries.into(),
+            },
+        );
     }
 }
 
@@ -222,22 +255,15 @@ fn reject_duplicate_paths(entries: &[ArchiveEntry]) -> Result<(), ArchiveError> 
 }
 
 fn current<'a>(
-    archive: &'a Option<OpenArchive>,
+    archives: &'a BTreeMap<PathBuf, OpenArchive>,
     path: &str,
 ) -> Result<&'a OpenArchive, ArchiveError> {
-    let archive = archive.as_ref().ok_or_else(|| {
+    archives.get(Path::new(path)).ok_or_else(|| {
         ArchiveError::new(
             "archive_not_open",
             "Open the archive before browsing its entries",
         )
-    })?;
-    if archive.path != Path::new(path) {
-        return Err(ArchiveError::new(
-            "archive_session_changed",
-            "The open archive changed; reopen it and try again",
-        ));
-    }
-    Ok(archive)
+    })
 }
 
 fn summary(
@@ -251,6 +277,7 @@ fn summary(
         name: name.to_string(),
         engine_version: engine_version.to_string(),
         entry_count: entries.len(),
+        folder_count: entries.iter().filter(|e| e.is_directory).count(),
         total_bytes: entries
             .iter()
             .filter_map(|entry| entry.size)
@@ -289,6 +316,7 @@ fn build_page(
     entries: &[ArchiveEntry],
     folder: &str,
     query: &str,
+    filters: &SearchFilters,
     file_type: &str,
     sort: SortKey,
     descending: bool,
@@ -296,7 +324,7 @@ fn build_page(
     requested_page_size: usize,
     show_hidden: bool,
 ) -> EntryPage {
-    let mut visible = view_entries(entries, folder, query, show_hidden);
+    let mut visible = view_entries(entries, folder, query, filters, show_hidden);
     let file_types = visible
         .iter()
         .map(file_type_key)
@@ -330,16 +358,52 @@ fn view_entries(
     entries: &[ArchiveEntry],
     folder: &str,
     query: &str,
+    filters: &SearchFilters,
     show_hidden: bool,
 ) -> Vec<ArchiveEntry> {
     let query = query.trim().to_lowercase();
-    if query.is_empty() {
+    let ext = filters
+        .extension
+        .trim()
+        .trim_start_matches('.')
+        .to_lowercase();
+    let constrained = !ext.is_empty()
+        || filters.min_bytes.is_some()
+        || filters.max_bytes.is_some()
+        || filters.from.is_some()
+        || filters.through.is_some();
+    let matches = |entry: &ArchiveEntry| {
+        let date = entry.modified.as_deref().and_then(|s| s.get(..10));
+        (!constrained || !entry.is_directory)
+            && (query.is_empty() || leaf_name(&entry.path).to_lowercase().contains(&query))
+            && (ext.is_empty()
+                || leaf_name(&entry.path)
+                    .to_lowercase()
+                    .ends_with(&format!(".{ext}")))
+            && filters
+                .min_bytes
+                .is_none_or(|n| entry.size.is_some_and(|size| size >= n))
+            && filters
+                .max_bytes
+                .is_none_or(|n| entry.size.is_some_and(|size| size <= n))
+            && filters
+                .from
+                .as_deref()
+                .is_none_or(|d| date.is_some_and(|v| v >= d))
+            && filters
+                .through
+                .as_deref()
+                .is_none_or(|d| date.is_some_and(|v| v <= d))
+    };
+    if filters.current_folder || (query.is_empty() && !constrained) {
         folder_entries(entries, folder, show_hidden)
+            .into_iter()
+            .filter(matches)
+            .collect()
     } else {
         entries
             .iter()
-            .filter(|entry| show_hidden || !is_hidden(&entry.path))
-            .filter(|entry| leaf_name(&entry.path).to_lowercase().contains(&query))
+            .filter(|e| (show_hidden || !is_hidden(&e.path)) && matches(e))
             .cloned()
             .collect()
     }
@@ -349,11 +413,12 @@ fn view_paths(
     entries: &[ArchiveEntry],
     folder: &str,
     query: &str,
+    filters: &SearchFilters,
     file_type: &str,
     show_hidden: bool,
 ) -> Vec<String> {
     let file_type = file_type.trim().to_lowercase();
-    view_entries(entries, folder, query, show_hidden)
+    view_entries(entries, folder, query, filters, show_hidden)
         .into_iter()
         .filter(|entry| file_type.is_empty() || file_type_key(entry) == file_type)
         .map(|entry| entry.path)
@@ -389,6 +454,7 @@ fn folder_entries(entries: &[ArchiveEntry], folder: &str, show_hidden: bool) -> 
                     modified: None,
                     encrypted: false,
                     method: None,
+                    crc: None,
                     is_link: false,
                     link_target: None,
                     hard_link: false,
@@ -557,6 +623,7 @@ mod tests {
             modified: None,
             encrypted: false,
             method: None,
+            crc: None,
             is_link: false,
             link_target: None,
             hard_link: false,
@@ -571,6 +638,7 @@ mod tests {
             name: "test.zip".to_string(),
             engine_version: "7-Zip test".to_string(),
             entry_count: 1,
+            folder_count: 0,
             total_bytes: 2,
             archive_bytes: Some(123),
             encrypted: false,
@@ -600,7 +668,7 @@ mod tests {
                 "path": "/tmp/test.zip",
                 "name": "test.zip",
                 "engineVersion": "7-Zip test",
-                "entryCount": 1,
+                "entryCount": 1, "folderCount": 0,
                 "totalBytes": 2,
                 "archiveBytes": 123,
                 "encrypted": false,
@@ -621,7 +689,7 @@ mod tests {
                     "packedSize": 1,
                     "modified": null,
                     "encrypted": false,
-                    "method": null,
+                    "method": null, "crc": null,
                     "isLink": false,
                     "linkTarget": null,
                     "hardLink": false
@@ -701,13 +769,37 @@ mod tests {
         entries.extend(
             (0..100_000).map(|index| entry(format!("bulk/file-{index:06}.txt"), false, index)),
         );
-        assert_eq!(view_paths(&entries, "bulk", "", "", false).len(), 100_000);
         assert_eq!(
-            view_paths(&entries, "", "second", "txt", false),
+            view_paths(&entries, "bulk", "", &SearchFilters::default(), "", false).len(),
+            100_000
+        );
+        assert_eq!(
+            view_paths(
+                &entries,
+                "",
+                "second",
+                &SearchFilters::default(),
+                "txt",
+                false
+            ),
             ["folder/nested/second.txt"]
         );
-        assert_eq!(view_paths(&entries, "", "", "", false), ["bulk", "folder"]);
-        let root = build_page(&entries, "", "", "", SortKey::Name, false, 1, 200, false);
+        assert_eq!(
+            view_paths(&entries, "", "", &SearchFilters::default(), "", false),
+            ["bulk", "folder"]
+        );
+        let root = build_page(
+            &entries,
+            "",
+            "",
+            &SearchFilters::default(),
+            "",
+            SortKey::Name,
+            false,
+            1,
+            200,
+            false,
+        );
         assert_eq!(
             root.entries
                 .iter()
@@ -719,6 +811,7 @@ mod tests {
             &entries,
             "bulk",
             "",
+            &SearchFilters::default(),
             "",
             SortKey::Name,
             false,
@@ -732,6 +825,7 @@ mod tests {
             &entries,
             "",
             "second",
+            &SearchFilters::default(),
             "",
             SortKey::Name,
             false,
@@ -765,7 +859,18 @@ mod tests {
             entry("README".to_string(), false, 1),
             entry("folder".to_string(), true, 0),
         ];
-        let filtered = build_page(&entries, "", "", "png", SortKey::Type, false, 1, 200, false);
+        let filtered = build_page(
+            &entries,
+            "",
+            "",
+            &SearchFilters::default(),
+            "png",
+            SortKey::Type,
+            false,
+            1,
+            200,
+            false,
+        );
         assert_eq!(filtered.entries[0].path, "photo.PNG");
         assert_eq!(
             filtered.file_types,
@@ -803,6 +908,75 @@ mod tests {
             "archive_changed"
         );
         assert_eq!(fs::read(&path).unwrap(), b"two");
+    }
+
+    #[test]
+    fn tab_indexes_release_independently() {
+        let a = tempfile::NamedTempFile::new().unwrap();
+        let b = tempfile::NamedTempFile::new().unwrap();
+        let store = ArchiveStore::default();
+        for file in [&a, &b] {
+            store.install_for_test(file.path().into(), vec![entry("a.txt".into(), false, 5)]);
+        }
+        let path = a.path().to_str().unwrap();
+        assert!(!store.changed(path).unwrap());
+        store.release(path).unwrap();
+        assert_eq!(store.changed(path).unwrap_err().code, "archive_not_open");
+        assert!(!store.changed(b.path().to_str().unwrap()).unwrap());
+    }
+
+    #[test]
+    fn filtered_pages_and_select_all_agree() {
+        let mut entries: Vec<_> = [
+            "a/p.PDF",
+            "b/p.pdf",
+            "b/test.pdf",
+            "a/p.doc",
+            ".hidden/p.pdf",
+            "a/small.pdf",
+            "a/old.pdf",
+            "a/unknown.pdf",
+        ]
+        .iter()
+        .map(|s| entry(s.to_string(), false, 50))
+        .collect();
+        for item in &mut entries {
+            item.modified = Some("2026-10-01 09:30:00".into());
+        }
+        entries[5].size = Some(49);
+        entries[6].modified = Some("2026-09-30".into());
+        entries[7].modified = None;
+        let mut filters = SearchFilters {
+            extension: ".PDF".into(),
+            min_bytes: Some(50),
+            max_bytes: Some(50),
+            from: Some("2026-10-01".into()),
+            through: Some("2026-10-01".into()),
+            current_folder: false,
+        };
+        assert_eq!(
+            view_paths(&entries, "a", "", &filters, "", false),
+            ["a/p.PDF", "b/p.pdf", "b/test.pdf"]
+        );
+        filters.current_folder = true;
+        assert_eq!(
+            view_paths(&entries, "a", "p", &filters, "pdf", false),
+            ["a/p.PDF"]
+        );
+        let page = build_page(
+            &entries,
+            "a",
+            "p",
+            &filters,
+            "pdf",
+            SortKey::Name,
+            false,
+            1,
+            25,
+            false,
+        );
+        assert_eq!(page.total, 1);
+        assert_eq!(page.entries[0].path, "a/p.PDF");
     }
 
     #[test]

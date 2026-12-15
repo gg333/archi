@@ -1,4 +1,6 @@
+import { Inspector, SearchPanel, useColumns } from "./components/BrowserTools";
 import { CreateDialog, compressionFor, createFormats } from "./components/CreateDialog";
+import { releaseArchive, prepareArchiveSelection, type SearchFilters } from "./api";
 import type { Creation } from "./api";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
@@ -65,8 +67,12 @@ type PasswordAction =
   | { kind: "rename"; path: string; entry: string; newName: string }
   | { kind: "comment"; path: string; comment: string };
 type RunOutcome = "done" | "password" | "cancelled" | "skipped" | "conflict" | "failed";
+type BatchRow = { path: string; state: string; detail?: string; output?: string };
 interface ShellBatch {
-  kind: "extract" | "test";
+  rows: BatchRow[];
+  itemOutput?: string;
+  itemSummary?: string;
+  kind: "extract" | "test" | "open";
   remaining: string[];
   destination: string | null;
   pending: string | null;
@@ -89,7 +95,7 @@ function App() {
   const [folderHistory, setFolderHistory] = useState([""]);
   const [folderHistoryIndex, setFolderHistoryIndex] = useState(0);
   const [folderChildren, setFolderChildren] = useState<Record<string, ArchiveFolder[]>>({});
-  const [showCompression, setShowCompression] = useState(false);
+
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [addMenuOpen, setAddMenuOpen] = useState(false);
@@ -99,6 +105,7 @@ function App() {
   const [fileType, setFileType] = useState("");
   const [sort, setSort] = useState<SortKey>("name");
   const [descending, setDescending] = useState(false);
+  const layout = useColumns(sort, descending, changeSort);
   const [pageNumber, setPageNumber] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [lastSelected, setLastSelected] = useState<string | null>(null);
@@ -140,25 +147,43 @@ function App() {
   const loadedView = useRef({ key: "", pages: 0 });
   const loadingMore = useRef(false);
   const [settingsReady, setSettingsReady] = useState(false);
+  const [results, setResults] = useState<Pick<ShellBatch,"kind" | "destination" | "rows"> | null>(null);
   const shellBatch = useRef<ShellBatch | null>(null);
-  // The open archive's password, kept in memory only until the archive is closed or replaced.
-  const sessionPassword = useRef<{ path: string; password: string } | null>(null);
+  const passwords = useRef(new Map<string, string>());
+  const [tabs, setTabs] = useState<ArchiveDocument[]>([]);
+  const [filters, setFilters] = useState<SearchFilters>({});
+  const [advanced, setAdvanced] = useState(false);
+  const [inspector, setInspector] = useState(false);
+  const integrity = useRef(new Map<string,string>());
+  const view = { folder, folderHistory, folderHistoryIndex, query, fileType, filters, advanced, sort, descending, archiveNeedsPassword, archiveOutdated, selected, lastSelected };
+  const views = useRef(new Map<string, typeof view>());
+  const restoring = useRef(false);
+  useLayoutEffect(() => {
+    if (archive) views.current.set(archive.path, view);
+  });
   const requestedIcons = useRef(new Set<string>());
   const archivePathRef = useRef<string | null>(null);
   const commandRef = useRef<(name: string) => void>(() => undefined);
   const openRecentRef = useRef<(path: string) => void>(() => undefined);
   const lastCommand = useRef({ name: "", at: 0 });
   const menuReturnFocus = useRef<HTMLElement | null>(null);
-  const preparedDrag = useRef<{ archive: string; entry: string; path: string } | null>(null);
+  const preparedDrag = useRef<{ archive: string; entry: string; paths: string[] } | null>(null);
   const draggingOut = useRef(false);
   const busy = operation !== null;
+  const anyDialogOpen = Boolean(layout.editing || aboutOpen || propertiesEntry || passwordAction || createOpen || settingsOpen || extractDialog || renameDialog || commentOpen);
   const viewGeneration = useRef(0);
   useLayoutEffect(() => {
     viewGeneration.current++;
-    setSelected(new Set()); setLastSelected(null); setEntryMenu(null);
+    if (!restoring.current) { setSelected(new Set()); setLastSelected(null); }
+    restoring.current = false;
+    setEntryMenu(null);
     setEntries(null); setPageNumber(1); loadingMore.current = false;
     loadedView.current = { key: "", pages: 0 };
-  }, [archive, folder, query, fileType, sort, descending, settings.showHiddenEntries]);
+  }, [archive, folder, query, fileType, filters, sort, descending, settings.showHiddenEntries]);
+
+  useEffect(() => {
+    document.querySelector(".archive-tabs .current")?.scrollIntoView?.({block: "nearest", inline: "nearest"});
+  }, [archive?.path]);
 
   const selectedEntries = useMemo(
     () => entries?.entries.filter((entry) => selected.has(entry.path)) ?? [],
@@ -201,7 +226,7 @@ function App() {
 
   useEffect(() => {
     if (!archive) { setEntries(null); return; }
-    const viewKey = JSON.stringify([archive.path, folder, query, fileType, sort, descending, settings.showHiddenEntries]);
+    const viewKey = JSON.stringify([archive.path, folder, query, fileType, filters, sort, descending, settings.showHiddenEntries]);
     // A later page only makes sense on top of the earlier pages of the same view.
     if (pageNumber > 1 && (loadedView.current.key !== viewKey || loadedView.current.pages !== pageNumber - 1)) {
       setPageNumber(1);
@@ -211,7 +236,7 @@ function App() {
     const timer = window.setTimeout(() => {
       void entryPage(
         archive.path, folder, query, fileType, sort, descending, pageNumber, PAGE_SIZE,
-        settings.showHiddenEntries,
+        settings.showHiddenEntries, filters,
       ).then((value) => {
         if (!active) return;
         if (pageNumber === 1) {
@@ -225,7 +250,7 @@ function App() {
       }).catch((caught) => active && setError(archiveError(caught))).finally(() => { if (active) loadingMore.current = false; });
     }, query ? 150 : 0);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [archive, folder, query, fileType, sort, descending, pageNumber, settings.showHiddenEntries]);
+  }, [archive, folder, query, fileType, sort, descending, filters, pageNumber, settings.showHiddenEntries]);
 
   useEffect(() => {
     if (!archive) {
@@ -301,6 +326,7 @@ function App() {
       try { if (await archiveChanged(archive.path) && active) { setArchiveOutdated(true); setArchive({ ...archive, canModify: false }); } }
       catch (caught) { if (active) { setArchiveOutdated(true); setError(archiveError(caught)); } }
     };
+    void check();
     const timer = window.setInterval(check, 3000);
     return () => { active = false; window.clearInterval(timer); };
   }, [archive, busy, archiveOutdated, monitorChanges]);
@@ -332,7 +358,12 @@ function App() {
       else if (event.payload.type === "drop") {
         setDragActive(false);
         const paths = event.payload.paths;
-        if (busy) return;
+        if (busy || (anyDialogOpen && !createOpen)) return;
+        const bar = document.querySelector(".archive-tabs")?.getBoundingClientRect();
+        const y = event.payload.position.y / window.devicePixelRatio;
+        if (!createOpen && bar && y >= bar.top && y <= bar.bottom && paths.every(isArchivePath)) {
+          void openTabs(paths); return;
+        }
         const action = fileDropAction(paths, createOpen, archive?.canModify === true, isArchivePath);
         if (action === "add") void requestArchiveAdditions(paths);
         else if (action === "open") void loadArchive(paths[0]);
@@ -345,7 +376,7 @@ function App() {
       }
     }).then((remove) => { if (disposed) remove(); else unlisten = remove; });
     return () => { disposed = true; unlisten?.(); };
-  }, [archive, archiveNeedsPassword, busy, createOpen, settings]);
+  }, [archive, archiveNeedsPassword, busy, createOpen, settings, tabs, anyDialogOpen, folder]);
 
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
@@ -364,7 +395,7 @@ function App() {
         else if (job?.cancellable) void requestCancellation();
         return;
       }
-      const dialogOpen = aboutOpen || propertiesEntry || passwordAction || createOpen || settingsOpen || extractDialog || renameDialog || commentOpen;
+      const dialogOpen = layout.editing || aboutOpen || propertiesEntry || passwordAction || createOpen || settingsOpen || extractDialog || renameDialog || commentOpen;
       if (event.key === " " && !modifier && archive && !busy && !dialogOpen && selected.size === 1 && selectedEntries.length === 1 && !selectedEntries[0].isDirectory && !isTypingTarget(event.target)) {
         event.preventDefault();
         void requestEntryOpen(selectedEntries[0], true);
@@ -377,9 +408,13 @@ function App() {
       if (key === "o") { event.preventDefault(); commandRef.current("open-archive"); }
       else if (key === "n") { event.preventDefault(); commandRef.current("new-archive"); }
       else if (key === "e" && archive) { event.preventDefault(); commandRef.current("extract"); }
-      else if (key === "t" && archive) { event.preventDefault(); commandRef.current("test"); }
+      else if (key === "t") { event.preventDefault(); commandRef.current(event.shiftKey ? "test" : "new-tab"); }
+      else if (key === "tab" && event.ctrlKey && archive && tabs.length > 1) {
+        event.preventDefault();
+        switchTab(tabs[(tabs.findIndex(t => t.path === archive.path) + (event.shiftKey ? -1 : 1) + tabs.length) % tabs.length]);
+      }
       else if (key === "," ) { event.preventDefault(); commandRef.current("settings"); }
-      else if (key === "w" && event.shiftKey && archive) { event.preventDefault(); commandRef.current("close-archive"); }
+      else if (key === "w" && archive) { event.preventDefault(); commandRef.current("close-archive"); }
       else if (key === "s" && event.ctrlKey && event.metaKey && archive) { event.preventDefault(); commandRef.current("toggle-sidebar"); }
       else if (key === "f" && archive) { event.preventDefault(); searchRef.current?.focus(); }
       else if (key === "a" && event.shiftKey) { event.preventDefault(); void open({ directory: false, multiple: true, title: "Add Files" }).then((files) => { if (files) openCreateDialog(files); }); }
@@ -394,9 +429,8 @@ function App() {
     };
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [aboutOpen, archive, busy, commentOpen, createOpen, entries, entryMenu, extractDialog, fileType, folder, job, passwordAction, propertiesEntry, query, renameDialog, selected, selectedEntries, settings.showHiddenEntries, settingsOpen]);
+  }, [layout.editing, tabs, filters, aboutOpen, archive, busy, commentOpen, createOpen, entries, entryMenu, extractDialog, fileType, folder, job, passwordAction, propertiesEntry, query, renameDialog, selected, selectedEntries, settings.showHiddenEntries, settingsOpen]);
 
-  const anyDialogOpen = Boolean(aboutOpen || propertiesEntry || passwordAction || createOpen || settingsOpen || extractDialog || renameDialog || commentOpen);
   useShellRequests(
     settingsReady && !busy && !anyDialogOpen,
     takeShellRequests, handleShellRequest, takeShellRejections,
@@ -418,7 +452,7 @@ function App() {
     if (name === "properties") { if (onlySelected) setPropertiesEntry(onlySelected); return; }
     if (blockedByJob()) return;
     if (name === "new-archive") openCreateDialog();
-    else if (name === "open-archive") void chooseArchive();
+    else if (name === "open-archive" || name === "new-tab") void chooseArchive();
     else if (name === "close-archive") { if (archive) closeArchive(); }
     else if (name === "settings") openSettings();
     else if (name === "clear-recents") void clearHistory();
@@ -441,7 +475,7 @@ function App() {
       "about": !anyDialogOpen,
       "settings": idle,
       "new-archive": idle,
-      "open-archive": idle,
+      "open-archive": idle, "new-tab": idle,
       "open-recent": idle,
       "close-archive": idle && archive !== null,
       "extract": idle && archive !== null,
@@ -461,13 +495,13 @@ function App() {
   }, [recents, settings.historyEnabled]);
 
   function knownPassword(path: string) {
-    return sessionPassword.current?.path === path ? sessionPassword.current.password : undefined;
+    return passwords.current.get(path);
   }
   function rememberPassword(path: string, value: string | undefined) {
-    if (value !== undefined && archivePathRef.current === path) sessionPassword.current = { path, password: value };
+    if (value !== undefined && archivePathRef.current === path) passwords.current.set(path, value);
   }
   function forgetPassword(path: string) {
-    if (sessionPassword.current?.path === path) sessionPassword.current = null;
+    passwords.current.delete(path);
   }
 
   // One archive job runs at a time; starting another would fail and drop the active job's progress.
@@ -479,8 +513,8 @@ function App() {
 
   async function chooseArchive() {
     if (blockedByJob()) return;
-    const path = await open({ multiple: false, directory: false, title: "Open Archive", filters: [{ name: "Archives", extensions: archiveFilters }] });
-    if (path) await loadArchive(path);
+    const path = await open({ multiple: true, directory: false, title: "Open Archive", filters: [{ name: "Archives", extensions: archiveFilters }] });
+    if (path) await openTabs(Array.isArray(path) ? path : [path]);
   }
 
   async function handleShellRequest(request: ShellRequest) {
@@ -490,7 +524,7 @@ function App() {
       if (action === "ask") {
         const choice = await message(request.paths.length === 1
           ? `What would you like to do with ${leafName(request.paths[0])}?`
-          : `Browse the first archive or extract all ${request.paths.length} archives?`, {
+          : `Browse in tabs or extract all ${request.paths.length} archives?`, {
           title: "Open from Finder", buttons: { yes: "Browse", no: "Extract", cancel: "Cancel" },
         });
         if (choice !== "Extract" && choice !== "Browse") return;
@@ -501,10 +535,7 @@ function App() {
           settings.closeAfterExtract && !archivePathRef.current);
         return;
       }
-      const others = request.paths.length - 1;
-      if (await loadArchive(request.paths[0]) && others > 0) {
-        setStatus(`Opened ${leafName(request.paths[0])}. ${others} other ${others === 1 ? "archive was" : "archives were"} not opened: Archi shows one archive at a time.`);
-      }
+      await openTabs(request.paths);
       return;
     }
     if (request.action === "compress_options") {
@@ -550,15 +581,22 @@ function App() {
     else if (choice === other) await runShellExtractions(paths, null);
   }
 
-  async function runShellExtractions(paths: string[], sharedDestination: string | null, closeOnSuccess = false) {
-    shellBatch.current = { kind: "extract", closeOnSuccess, remaining: [...paths], destination: sharedDestination, pending: null, done: 0, skipped: [], failed: [], firstDestination: null };
+  async function startBatch(kind: ShellBatch["kind"], paths: string[], destination: string | null = null, closeOnSuccess = false, previous?: BatchRow[]) {
+    const remaining = [...new Set(paths)];
+    const queued = new Set(remaining);
+    const rows: BatchRow[] = previous
+      ? previous.map(row => queued.has(row.path) ? {path: row.path, state: "Queued"} : row)
+      : remaining.length > 1 ? remaining.map(path => ({path, state: "Queued"})) : [];
+    shellBatch.current = { rows, kind, closeOnSuccess, remaining, destination, pending: null, done: 0, skipped: [], failed: [], firstDestination: null };
     await continueShellBatch();
   }
 
-  async function runShellTests(paths: string[]) {
-    shellBatch.current = { kind: "test", remaining: [...paths], destination: null, pending: null, done: 0, skipped: [], failed: [], firstDestination: null };
-    await continueShellBatch();
+  function runShellExtractions(paths: string[], destination: string | null, closeOnSuccess = false) {
+    return startBatch("extract", paths, destination, closeOnSuccess);
   }
+
+  function openTabs(paths: string[]) { return startBatch("open", paths); }
+  function runShellTests(paths: string[]) { return startBatch("test", paths); }
 
   // Works through a Finder selection one archive at a time. An archive that needs a password
   // parks the batch; it resumes with `resolved` once the prompt is answered or dismissed.
@@ -574,22 +612,28 @@ function App() {
     }
     while (!stopped && batch.remaining.length) {
       const path = batch.remaining.shift()!;
+      updateRow(batch, path, "Running");
       const outcome = await runBatchItem(batch, path);
-      if (outcome === "password") { batch.pending = path; return; }
+      if (outcome === "password") { batch.pending = path; updateRow(batch, path, "Password required"); return; }
       recordBatchOutcome(batch, path, outcome);
       stopped = outcome === "cancelled";
+    }
+    if (stopped && batch.rows.length) {
+      const rows = batch.rows.map(row => row.state === "Queued" ? {...row, state: "Not started"} : row);
+      setResults({ kind: batch.kind, destination: batch.destination, rows });
     }
     shellBatch.current = null;
     const total = batch.done + batch.skipped.length + batch.failed.length + batch.remaining.length;
     if (total > 1) {
       setStatus([
-        `${batch.done} of ${total} archives ${batch.kind === "extract" ? "extracted" : "passed the integrity test"}`,
+        `${batch.done} of ${total} archives ${batch.kind === "open" ? "opened" : batch.kind === "extract" ? "extracted" : "passed the integrity test"}`,
         batch.skipped.length ? `${batch.skipped.length} skipped` : "",
         batch.failed.length ? `${batch.failed.length} failed` : "",
         batch.remaining.length ? `${batch.remaining.length} not started` : "",
       ].filter(Boolean).join(", ") + ".");
-      if (batch.failed.length) setError({ code: "finder_selection_incomplete", message: `Could not ${batch.kind === "extract" ? "extract" : "test"} ${batch.failed.join(" · ")}` });
+      if (batch.failed.length) setError(null); // Each row already has its own error.
     }
+    if (batch.kind === "open" && batch.rows.length && batch.done === total) setResults(null);
     if (batch.firstDestination) {
       setDestinationLink(batch.firstDestination);
       if (settings.revealOnCompletion) {
@@ -602,7 +646,34 @@ function App() {
     }
   }
 
+  function updateRow(batch: ShellBatch, path: string, state: string, detail?: string, output?: string) {
+    if (!batch.rows.length) return;
+    const index = batch.rows.findIndex(row => row.path === path);
+    batch.rows[index] = { path, state, detail, output };
+    setResults({kind: batch.kind, destination: batch.destination, rows: [...batch.rows]});
+  }
+
+  async function chooseBatch() {
+    const paths = await open({ multiple: true, directory: false, title: "Choose Archives", filters: [{ name: "Archives", extensions: archiveFilters }] });
+    if (!paths?.length) return;
+    const action = await message("Extract each archive into its own folder or check the archives for errors?", {
+      title: "Batch Actions", buttons: { yes: "Extract", no: "Test", cancel: "Cancel" },
+    });
+    if (action === "Test") await runShellTests(paths);
+    if (action === "Extract") {
+      const target = await open({directory: true, multiple: false, title: "Extract Archives To"});
+      if (target) await runShellExtractions(paths, target);
+    }
+  }
+
+  function retryBatch() {
+    if (!results || busy) return;
+    const paths = results.rows.filter(row => row.state !== "Done").map(row => row.path);
+    void startBatch(results.kind, paths, results.destination, false, results.rows);
+  }
+
   function recordBatchOutcome(batch: ShellBatch, path: string, outcome: RunOutcome | "dismissed") {
+    updateRow(batch, path, outcome === "done" ? "Done" : outcome === "failed" || outcome === "conflict" ? "Failed" : "Skipped", batch.lastFailure ?? batch.itemSummary, batch.itemOutput);
     if (outcome === "done") {
       batch.done += 1;
     } else if (outcome === "failed" || outcome === "conflict") batch.failed.push(batch.lastFailure ? `${leafName(path)} — ${batch.lastFailure}` : leafName(path));
@@ -611,7 +682,12 @@ function App() {
 
   // Finder actions run on their own archives and leave the one being browsed alone.
   async function runBatchItem(batch: ShellBatch, path: string): Promise<RunOutcome> {
-    batch.lastFailure = undefined;
+    batch.lastFailure = undefined; batch.itemOutput = undefined; batch.itemSummary = undefined;
+    if (batch.kind === "open") {
+      const existing = tabs.find(t => t.path === path);
+      if (existing) { if (!batch.remaining.length) switchTab(existing); return "done"; }
+      return loadArchive(path);
+    }
     return batch.kind === "extract"
       ? runExtraction(path, batch.destination ?? parentPath(path), [], false, undefined, false, "keepBoth", true)
       : runTest(path);
@@ -624,20 +700,19 @@ function App() {
     if (waiting) void continueShellBatch("dismissed");
   }
 
-  async function loadArchive(path: string, suppliedPassword?: string): Promise<boolean> {
-    if (blockedByJob()) return false;
-    shellBatch.current = null;
+  async function loadArchive(path: string, suppliedPassword?: string): Promise<RunOutcome> {
+    if (blockedByJob()) return "failed";
     setDestinationLink(null); setOperation("opening"); setError(null); setStatus("Reading archive…");
     const usedPassword = suppliedPassword ?? knownPassword(path);
     try {
       const document = await openArchive(path, usedPassword);
       installDocument(document, usedPassword !== undefined);
       rememberPassword(path, usedPassword);
-      setStatus("Space to preview · Drag a file to Finder");
+      setStatus("Space to preview · Drag files or folders to Finder");
       void refreshRecents();
       clearPasswordPrompt();
       void recordDiagnostic("open").catch(() => undefined);
-      return true;
+      return "done";
     } catch (caught) {
       const failure = archiveError(caught);
       if (failure.code === "cancelled") { setStatus("Opening cancelled."); clearPasswordPrompt(); }
@@ -646,22 +721,57 @@ function App() {
         setPasswordError(suppliedPassword === undefined ? null : failure.message);
         setPasswordAction({ kind: "open", path }); setStatus(suppliedPassword === undefined ? "Password required to open archive." : "The password was not accepted. Try again.");
       } else { setError(failure); setStatus("Could not open archive."); }
-      return false;
+      if (isPasswordError(failure)) return "password";
+      clearPasswordPrompt();
+      if (shellBatch.current) shellBatch.current.lastFailure = failure.message;
+      return failure.code === "cancelled" ? "cancelled" : "failed";
     } finally { setOperation(null); setJob(null); }
   }
 
   function installDocument(document: ArchiveDocument, passwordProvided: boolean) {
     preparedDrag.current = null;
     archivePathRef.current = document.path;
-    if (sessionPassword.current?.path !== document.path) sessionPassword.current = null;
+    views.current.delete(document.path);
+    integrity.current.delete(document.path);
+    setTabs(current => current.some(tab => tab.path === document.path)
+      ? current.map(tab => tab.path === document.path ? document : tab)
+      : [...current, document]);
     setArchive(document);
     setCommentDraft(document.comment ?? "");
     setArchiveNeedsPassword(passwordProvided || document.encrypted);
     resetBrowser(); setArchiveOutdated(false); setMonitorChanges(true);
   }
 
-  function closeArchive() {
-    preparedDrag.current = null; shellBatch.current = null; sessionPassword.current = null;
+  function switchTab(tab: ArchiveDocument) {
+    if (busy || tab.path === archivePathRef.current) return;
+    const saved = views.current.get(tab.path);
+    preparedDrag.current = null;
+    archivePathRef.current = tab.path;
+    setArchive(saved?.archiveOutdated ? { ...tab, canModify: false } : tab);
+    setCommentDraft(tab.comment ?? "");
+    setError(null); setDestinationLink(null); setStatus(tab.name);
+    setArchiveOutdated(saved?.archiveOutdated ?? false); setMonitorChanges(true);
+    setArchiveNeedsPassword(saved?.archiveNeedsPassword ?? tab.encrypted);
+    if (!saved) { resetBrowser(); return; }
+    restoring.current = true;
+    if (saved.sort !== "name" && !layout.columns.includes(saved.sort)) saved.sort = "name";
+    setFolder(saved.folder); setFolderHistory(saved.folderHistory); setFolderHistoryIndex(saved.folderHistoryIndex);
+    setQuery(saved.query); setFileType(saved.fileType); setFilters(saved.filters); setAdvanced(saved.advanced);
+    setSort(saved.sort); setDescending(saved.descending);
+    setSelected(settings.showHiddenEntries ? saved.selected : new Set([...saved.selected].filter(path => !isHiddenArchivePath(path))));
+    setLastSelected(saved.lastSelected);
+  }
+
+  function closeArchive(tab = archive) {
+    if (!tab || busy) return;
+    const remaining = tabs.filter(item => item.path !== tab.path);
+    setTabs(remaining);
+    views.current.delete(tab.path); forgetPassword(tab.path); integrity.current.delete(tab.path);
+    void releaseArchive(tab.path).catch(caught => setError(archiveError(caught)));
+    if (tab.path !== archive?.path) return;
+    if (remaining.length) { switchTab(remaining[Math.min(tabs.indexOf(tab), remaining.length - 1)] ?? remaining[0]); return; }
+    archivePathRef.current = null;
+    preparedDrag.current = null; shellBatch.current = null;
     setDestinationLink(null); setArchive(null); setEntries(null); setCommentDraft(""); setArchiveNeedsPassword(false);
     setArchiveOutdated(false); setMonitorChanges(false); setEntryMenu(null); setPropertiesEntry(null);
     setRenameDialog(null); setCommentOpen(false); setExtractDialog(null); clearPasswordPrompt();
@@ -669,12 +779,13 @@ function App() {
   }
 
   function resetBrowser() {
-    setFolder(""); setFolderHistory([""]); setFolderHistoryIndex(0); setQuery(""); setFileType("");
+    setAdvanced(false);
+    setFolder(""); setFolderHistory([""]); setFolderHistoryIndex(0); setQuery(""); setFileType(""); setFilters({});
     setPageNumber(1); setSelected(new Set()); setLastSelected(null);
   }
 
   function navigateFolder(next: string) {
-    setFolder(next); setQuery(""); setFileType(""); setPageNumber(1); setSelected(new Set());
+    setFolder(next); setQuery(""); setFileType(""); setFilters({}); setPageNumber(1); setSelected(new Set());
     setFolderHistory((current) => {
       const history = [...current.slice(0, folderHistoryIndex + 1), next];
       setFolderHistoryIndex(history.length - 1);
@@ -705,7 +816,7 @@ function App() {
   function moveHistory(nextIndex: number) {
     const next = folderHistory[nextIndex];
     if (next === undefined) return;
-    setFolderHistoryIndex(nextIndex); setFolder(next); setQuery(""); setFileType(""); setPageNumber(1); setSelected(new Set());
+    setFolderHistoryIndex(nextIndex); setFolder(next); setQuery(""); setFileType(""); setFilters({}); setPageNumber(1); setSelected(new Set());
   }
 
   function goUp() {
@@ -771,16 +882,18 @@ function App() {
   }
 
   async function requestEntryDrag(entry: ArchiveEntry, suppliedPassword?: string, start = true): Promise<boolean> {
-    if (!archive || busy || entry.isDirectory || isSymbolicLink(entry)) { draggingOut.current = false; return false; }
+    if (!archive || busy || isSymbolicLink(entry)) { draggingOut.current = false; return false; }
     setDestinationLink(null); setOperation("opening"); setError(null); setStatus(`Preparing ${leafName(entry.path)} to drag…`);
     const usedPassword = suppliedPassword ?? knownPassword(archive.path);
     try {
       const cached = preparedDrag.current;
-      const path = cached?.archive === archive.path && cached.entry === entry.path
-        ? cached.path
-        : await prepareArchiveEntry(archive.path, entry.path, usedPassword);
+      const items = selected.has(entry.path) ? [...selected] : [entry.path];
+      const token = JSON.stringify(items);
+      const paths = cached?.archive === archive.path && cached.entry === token ? cached.paths
+        : items.length === 1 && !entry.isDirectory ? [await prepareArchiveEntry(archive.path, entry.path, usedPassword)]
+        : await prepareArchiveSelection(archive.path, items, usedPassword);
       rememberPassword(archive.path, usedPassword);
-      preparedDrag.current = { archive: archive.path, entry: entry.path, path };
+      preparedDrag.current = { archive: archive.path, entry: token, paths };
       clearPasswordPrompt();
       if (!start) {
         setStatus(`${leafName(entry.path)} is ready. Drag it to Finder again.`);
@@ -788,7 +901,7 @@ function App() {
       }
       const key = entryIconKey(entry);
       const icon = nativeIcons[key] ?? (await entryIcons([key]))[key] ?? await imageDataUrl(appIcon);
-      await startDrag({ item: [path], icon, mode: "copy" }, ({ result }) => {
+      await startDrag({ item: paths, icon, mode: "copy" }, ({ result }) => {
         draggingOut.current = false; setDragActive(false);
         setStatus(result === "Dropped" ? `${leafName(entry.path)} extracted by drag.` : "File drag cancelled.");
       });
@@ -851,6 +964,7 @@ function App() {
         result.linksSkipped ? `${result.linksSkipped.toLocaleString()} ${result.linksSkipped === 1 ? "link" : "links"} skipped` : "",
         result.warningCount ? `${result.warningCount.toLocaleString()} warnings` : "",
       ].filter(Boolean);
+      if (batch) { batch.itemOutput = result.destination; batch.itemSummary = changes.join(", "); }
       setStatus(`${changes.join(", ")} in ${formatDuration(result.elapsedMs)}`);
       clearPasswordPrompt(); void recordDiagnostic("extract").catch(() => undefined);
       void notifyCompletion("Extraction complete", changes.join(", "));
@@ -889,6 +1003,8 @@ function App() {
     try {
       const result = await testArchive(archivePath, usedPassword);
       rememberPassword(archivePath, usedPassword);
+      if (shellBatch.current) shellBatch.current.itemSummary = result.warningCount ? result.warningCount + " warnings" : "Passed";
+      if (views.current.has(archivePath)) integrity.current.set(archivePath, (result.warningCount ? "Warnings" : "Passed") + " · " + new Date().toLocaleString());
       setStatus(result.warningCount ? `Integrity test passed with ${result.warningCount} warnings in ${formatDuration(result.elapsedMs)}.` : `Integrity test passed in ${formatDuration(result.elapsedMs)}.`);
       clearPasswordPrompt(); void recordDiagnostic("test").catch(() => undefined); return "done";
     } catch (caught) {
@@ -896,6 +1012,7 @@ function App() {
       if (failure.code === "cancelled") { setStatus("Integrity test cancelled."); clearPasswordPrompt(); return "cancelled"; }
       if (isPasswordError(failure)) { forgetPassword(archivePath); setPasswordError(suppliedPassword === undefined ? null : failure.message); setPasswordAction({ kind: "test", path: archivePath }); setStatus(suppliedPassword === undefined ? "Enter the archive password and try again." : "The password was not accepted. Try again."); return "password"; }
       if (shellBatch.current) shellBatch.current.lastFailure = failure.message;
+      if (views.current.has(archivePath)) integrity.current.set(archivePath, "Failed · " + new Date().toLocaleString());
       setError(failure); setStatus("Integrity test failed."); clearPasswordPrompt();
       return "failed";
     } finally { setOperation(null); setJob(null); }
@@ -1045,7 +1162,10 @@ function App() {
   async function submitPassword(event: React.FormEvent) {
     event.preventDefault();
     if (!passwordAction || !password || blockedByJob()) return;
-    if (passwordAction.kind === "open") await loadArchive(passwordAction.path, password);
+    if (passwordAction.kind === "open") {
+      const outcome = await loadArchive(passwordAction.path, password);
+      if (shellBatch.current?.pending === passwordAction.path) await continueShellBatch(outcome);
+    }
     else if (passwordAction.kind === "entry") {
       const entry = entries?.entries.find((candidate) => candidate.path === passwordAction.entry);
       if (entry) await requestEntryOpen(entry, passwordAction.quickLook, password);
@@ -1090,7 +1210,7 @@ function App() {
       const document = await createArchive(options);
       if (options.openResult) {
         installDocument(document, options.password !== undefined);
-        sessionPassword.current = options.password === undefined ? null : { path: document.path, password: options.password };
+        forgetPassword(document.path); rememberPassword(document.path, options.password);
       }
       setStatus(`Created ${document.name} · ${document.entryCount.toLocaleString()} ${document.entryCount === 1 ? "entry" : "entries"}${document.volumeCount > 1 ? ` across ${document.volumeCount} volumes` : ""}.${document.skippedLinks ? ` Skipped ${document.skippedLinks} symbolic links.` : ""}`);
       setDestinationLink(parentPath(document.path));
@@ -1187,7 +1307,7 @@ function App() {
     const generation = ++viewGeneration.current;
     const archivePath = archive.path;
     try {
-      const paths = await entryPaths(archivePath, folder, query, fileType, settings.showHiddenEntries);
+      const paths = await entryPaths(archivePath, folder, query, fileType, settings.showHiddenEntries, filters);
       if (generation === viewGeneration.current) { setSelected(new Set(paths)); setLastSelected(null); }
     } catch (caught) { setError(archiveError(caught)); }
   }
@@ -1252,10 +1372,18 @@ function App() {
     onClick={() => void openDestination(destinationLink).catch((caught) => setError(archiveError(caught)))}>
     Open Folder
   </button>;
+  const hasFilters = Object.values(filters).some(value => value || value === 0);
   const extractPaths = useMemo(() => [...selected], [selected]);
   const crumbs = folder ? folder.split("/") : [];
   // Shown beneath the toolbar so the window controls and toolbar never move.
   const banners = <>
+    {results && <section className="batch-results" aria-label="Batch results">
+      <div><strong>{results.kind === "test" ? "Integrity tests" : results.kind === "extract" ? "Extraction" : "Opening archives"}</strong>
+        {!busy && !passwordAction && results.rows.some(row => row.state !== "Done") && <button onClick={retryBatch}>Retry unfinished</button>}
+        {!busy && !passwordAction && <button onClick={() => setResults(null)}>Dismiss</button>}</div>
+      {results.rows.map(row => <div key={row.path}><span title={row.path}>{leafName(row.path)}</span><b>{row.state}</b>
+        <span title={row.detail}>{row.detail}</span>{row.output && <button onClick={() => void openDestination(row.output!).catch(caught => setError(archiveError(caught)))}>Show Folder</button>}</div>)}
+    </section>}
     {error && <section className="error-banner" role="alert"><div><strong>{errorTitle(error.code)}</strong><p>{error.message}</p></div><button className="icon-button" onClick={() => setError(null)} aria-label="Dismiss error"><Icon name="close" /></button></section>}
     {archiveOutdated && archive && <section className="change-banner" role="alert"><div><strong>Archive changed on disk</strong><p>Reload to browse the current file. Editing is disabled until you reload.</p></div><div className="header-actions"><button onClick={() => { setArchiveOutdated(false); setMonitorChanges(false); }}>Keep browsing</button><button className="primary-button" onClick={() => void loadArchive(archive.path)}>Reload</button></div></section>}
     {job && (operation !== "opening" || job.elapsedMs >= OPENING_SHELF_DELAY_MS) && <JobShelf job={job} onCancel={() => void requestCancellation()} />}
@@ -1272,7 +1400,7 @@ function App() {
       {dragActive && <div className="drop-overlay" role="status">{createOpen
         ? "Drop files or folders to include in the new archive"
         : archive?.canModify
-          ? `Drop files or folders to add to ${folder || archive.name}`
+          ? `Drop archives on the tab bar to open, or add items to ${folder || archive.name}`
           : "Drop an archive to open it, or files and folders to compress"}</div>}
 
       {archive ? <section className="archive-panel" aria-busy={busy}>
@@ -1312,8 +1440,9 @@ function App() {
               </PopupMenu>
             </div>
             <PopupMenu label="More actions" open={moreOpen} onOpenChange={setMoreOpen} trigger={<Icon name="more" />}>
+                <button role="menuitem" disabled={busy} onClick={() => { setMoreOpen(false); void chooseBatch(); }}>Batch Extract or Test…</button>
                 <button role="menuitem" disabled={busy} onClick={() => { setMoreOpen(false); void requestTest(); }}>Test Archive</button>
-                <button role="menuitem" onClick={() => { setMoreOpen(false); if (showCompression && (sort === "packedSize" || sort === "ratio")) changeSort("name"); setShowCompression(!showCompression); }}>{showCompression ? "Hide" : "Show"} Compression Columns</button>
+                <button role="menuitem" onClick={() => { setMoreOpen(false); layout.customize(); }}>Customize Columns…</button>
                 {archive.canModify && selected.size === 1 && selectedEntries.length === 1 && <button role="menuitem" onClick={() => { setMoreOpen(false); requestRename(selectedEntries[0]); }}>Rename…</button>}
                 {archive.canModify && selected.size > 0 && <button className="danger-button" role="menuitem" onClick={() => { setMoreOpen(false); void requestDelete([...selected]); }}>Delete</button>}
                 {archive.path.toLowerCase().endsWith(".zip") && <button role="menuitem" onClick={() => { setMoreOpen(false); openCommentEditor(); }}>Comment…</button>}
@@ -1321,26 +1450,52 @@ function App() {
             </PopupMenu>
           </div>
         </div>
+        <nav className="archive-tabs" aria-label="Open archives">
+          {tabs.map(tab => <div key={tab.path} className={tab.path === archive.path ? "current" : ""}>
+            <button title={tab.path} aria-current={tab.path === archive.path} disabled={busy} onClick={() => switchTab(tab)}>{tab.name}</button>
+            <button aria-label={"Close " + tab.name} disabled={busy} onClick={() => closeArchive(tab)}>×</button>
+          </div>)}
+          <button onClick={chooseArchive} disabled={busy} title="Open in new tab (⌘T)" aria-label="Open in new tab">＋</button>
+        </nav>
         {banners}
         <div className="browser-bar">
           <nav className="breadcrumbs" aria-label="Archive folder"><button onClick={() => navigateFolder("")} aria-current={!folder ? "page" : undefined}>Archive</button>{crumbs.map((crumb, index) => { const path = crumbs.slice(0, index + 1).join("/"); return <span key={path}><span aria-hidden="true">/</span><button onClick={() => navigateFolder(path)} aria-current={path === folder ? "page" : undefined}>{crumb}</button></span>; })}</nav>
+          <button aria-pressed={advanced} onClick={() => setAdvanced(!advanced)}>Filters{hasFilters ? " •" : ""}</button>
+          <button aria-pressed={inspector} onClick={() => setInspector(!inspector)}>Inspector</button>
           <label className="type-filter"><span>Type</span><select value={fileType} onChange={(event) => { setFileType(event.target.value); setPageNumber(1); setSelected(new Set()); }}><option value="">All types</option>{fileType && !entries?.fileTypes.includes(fileType) && <option value={fileType}>{fileTypeLabel(fileType)}</option>}{entries?.fileTypes.map((type) => <option key={type} value={type}>{fileTypeLabel(type)}</option>)}</select></label>
         </div>
+        {advanced && <SearchPanel filters={filters} change={setFilters} />}
+        {layout.dialog}
         <div className={`browser-content${sidebarVisible ? " with-sidebar" : ""}`}>
           {sidebarVisible && <aside className="folder-sidebar" aria-label="Archive folders">
             <button className={`sidebar-root${folder === "" ? " active" : ""}`} onClick={() => navigateFolder("")}><Icon name="archive" /><span>{archive.name}</span></button>
             <FolderTree nodes={folderChildren[""] ?? []} childrenByFolder={folderChildren} activePath={folder} expanded={expandedFolders} onToggle={(node) => void toggleFolder(node)} onNavigate={navigateFolder} />
           </aside>}
-          <div className="table-wrap" ref={tableRef} onScroll={loadMoreWhenNearEnd}><table className={showCompression ? "detailed-table" : "compact-table"}><thead><tr><SortableHeader label="Name" value="name" current={sort} descending={descending} onSort={changeSort} /><SortableHeader label="Kind" value="type" current={sort} descending={descending} onSort={changeSort} /><SortableHeader label="Size" value="size" current={sort} descending={descending} onSort={changeSort} />{showCompression && <><SortableHeader label="Compressed" value="packedSize" current={sort} descending={descending} onSort={changeSort} /><SortableHeader label="Ratio" value="ratio" current={sort} descending={descending} onSort={changeSort} /></>}<SortableHeader label="Modified" value="modified" current={sort} descending={descending} onSort={changeSort} /></tr></thead>
-          <tbody>{entries?.entries.map((entry, index) => <tr key={entry.path} data-entry={entry.path} draggable={!busy && !entry.isDirectory && !isSymbolicLink(entry)} tabIndex={index === 0 || selected.has(entry.path) ? 0 : -1} aria-selected={selected.has(entry.path)} aria-label={entryLabel(entry)} className={selected.has(entry.path) ? "selected" : undefined} onClick={(event) => selectEntry(event, entry)} onDragStart={(event) => { event.preventDefault(); draggingOut.current = true; setDragActive(false); setSelected(new Set([entry.path])); void requestEntryDrag(entry); }} onKeyDown={(event) => handleRowKey(event, index, entry)} onDoubleClick={() => entry.isDirectory ? navigateFolder(entry.path) : void requestEntryOpen(entry, false)} onContextMenu={(event) => { event.preventDefault(); if (!selected.has(entry.path)) setSelected(new Set([entry.path])); setEntryMenu(contextMenuPosition(event, entry)); }} title={entry.isDirectory ? "Double-click to open; right-click for actions" : "Double-click to open; drag to Finder to extract; press Spacebar for Quick Look"}>
-            <td className="entry-name" title={entry.path}><EntryIcon entry={entry} source={nativeIcons[entryIconKey(entry)]} />{leafName(entry.path)}{entry.encrypted && <span className="entry-lock" title="Encrypted"><Icon name="lock" /></span>}{query && parentEntryPath(entry.path) && <small>{parentEntryPath(entry.path)}</small>}</td><td>{entryTypeLabel(entry)}</td><td>{entry.size === null ? "—" : formatBytes(entry.size)}</td>{showCompression && <><td>{entry.packedSize === null ? "—" : formatBytes(entry.packedSize)}</td><td>{formatRatio(entry)}</td></>}<td title={entry.modified ?? undefined}>{formatModified(entry.modified)}</td>
-          </tr>)}{entries?.total === 0 && <tr><td colSpan={showCompression ? 6 : 4} className="no-results">No entries match this view.</td></tr>}</tbody></table></div>
+          <div className="table-wrap" ref={tableRef} onScroll={loadMoreWhenNearEnd}><table className="archive-list" style={{ minWidth: layout.width }}>{layout.header}
+          <tbody>{entries?.entries.map((entry, index) => <tr key={entry.path} data-entry={entry.path} draggable={!busy && !isSymbolicLink(entry)} tabIndex={index === 0 || selected.has(entry.path) ? 0 : -1} aria-selected={selected.has(entry.path)} aria-label={entryLabel(entry)} className={selected.has(entry.path) ? "selected" : undefined} onClick={(event) => selectEntry(event, entry)} onDragStart={(event) => { event.preventDefault(); draggingOut.current = true; setDragActive(false); if (!selected.has(entry.path)) setSelected(new Set([entry.path])); void requestEntryDrag(entry); }} onKeyDown={(event) => handleRowKey(event, index, entry)} onDoubleClick={() => entry.isDirectory ? navigateFolder(entry.path) : void requestEntryOpen(entry, false)} onContextMenu={(event) => { event.preventDefault(); if (!selected.has(entry.path)) setSelected(new Set([entry.path])); setEntryMenu(contextMenuPosition(event, entry)); }} title={entry.isDirectory ? "Double-click to open; right-click for actions" : "Double-click to open; drag to Finder to extract; press Spacebar for Quick Look"}>
+            {layout.columns.map(column => {
+              if (column === "name") return <td key={column} className="entry-name" title={entry.path}>
+                <EntryIcon entry={entry} source={nativeIcons[entryIconKey(entry)]} />{leafName(entry.path)}
+                {entry.encrypted && <span className="entry-lock" title="Encrypted"><Icon name="lock" /></span>}
+                {(query || hasFilters) && parentEntryPath(entry.path) && <small>{parentEntryPath(entry.path)}</small>}
+              </td>;
+              const value = {
+                type: entryTypeLabel(entry), size: entry.size === null ? "—" : formatBytes(entry.size),
+                packedSize: entry.packedSize === null ? "—" : formatBytes(entry.packedSize), ratio: formatRatio(entry),
+                modified: formatModified(entry.modified), encrypted: entry.encrypted ? "Yes" : "No", method: entry.method ?? "—", crc: entry.crc ?? "—",
+              }[column];
+              return <td key={column} title={value}>{value}</td>;
+            })}
+          </tr>)}{entries?.total === 0 && <tr><td colSpan={layout.columns.length} className="no-results">No entries match this view.</td></tr>}</tbody></table></div>
+          {inspector && <Inspector archive={archive} count={selected.size} entry={onlySelected} bytes={formatBytes} disabled={busy}
+            test={archiveOutdated ? "Archive changed" : integrity.current.get(archive.path)}
+            preview={() => onlySelected && void requestEntryOpen(onlySelected, true)} />}
         </div>
         <footer className="status-bar">
           <span aria-live="polite" title={status}>{status}</span>{destinationButton}
           <span className="status-counts">{selected.size
             ? `${selected.size.toLocaleString()} selected${selectedEntries.length === selected.size ? " · " + formatBytes(selectedSize) : ""}`
-            : entries ? `${entries.total.toLocaleString()} ${query || fileType ? "matching" : "in folder"} · ${archive.entryCount.toLocaleString()} total${archive.archiveBytes != null ? " · " + formatBytes(archive.archiveBytes) + " on disk" : ""} · ${formatBytes(archive.totalBytes)} expanded` : "Loading…"}</span>
+            : entries ? `${entries.total.toLocaleString()} ${query || fileType || hasFilters ? "matching" : "in folder"} · ${archive.entryCount.toLocaleString()} total${archive.archiveBytes != null ? " · " + formatBytes(archive.archiveBytes) + " on disk" : ""} · ${formatBytes(archive.totalBytes)} expanded` : "Loading…"}</span>
         </footer>
       </section> : <section className="empty-state">
         <div className="empty-hero">
@@ -1351,6 +1506,7 @@ function App() {
             <button className="primary-button" onClick={chooseArchive} disabled={busy}><Icon name="open" /><span>Open Archive…</span></button>
             <button onClick={() => openCreateDialog()} disabled={busy}><Icon name="add" /><span>New Archive…</span></button>
           </div>
+          <button className="batch-action" disabled={busy} onClick={() => void chooseBatch()}>Batch Extract or Test…</button>
           <p className="drop-hint">Drop an archive to open it, or files and folders to compress</p>
           {settings.historyEnabled && recents.length > 0 && <div className="welcome-recents">
             <h3>Recent</h3>
@@ -1361,6 +1517,9 @@ function App() {
       </section>}
 
       {entryMenu && <div className="context-menu" role="menu" style={{ left: entryMenu.x, top: entryMenu.y }} onClick={(event) => event.stopPropagation()} onKeyDown={handleMenuKey}>
+        {!menuMulti && parentEntryPath(entryMenu.entry.path) !== folder && <button role="menuitem" onClick={() => {
+          navigateFolder(parentEntryPath(entryMenu.entry.path)); setEntryMenu(null);
+        }}>Show in Folder</button>}
         {!menuMulti && (entryMenu.entry.isDirectory
           ? <button role="menuitem" onClick={() => { const path = entryMenu.entry.path; setEntryMenu(null); navigateFolder(path); }}>Open Folder</button>
           : <><button role="menuitem" onClick={() => { const entry = entryMenu.entry; setEntryMenu(null); void requestEntryOpen(entry, false); }}>Open</button><button role="menuitem" onClick={() => { const entry = entryMenu.entry; setEntryMenu(null); void requestEntryOpen(entry, true); }}><Icon name="quickLook" />Quick Look</button></>)}
@@ -1439,10 +1598,6 @@ function FolderTree({ nodes, childrenByFolder, activePath, expanded, onToggle, o
   })}</>;
 }
 
-function SortableHeader({ label, value, current, descending, onSort }: { label: string; value: SortKey; current: SortKey; descending: boolean; onSort: (value: SortKey) => void }) {
-  const active = current === value;
-  return <th aria-sort={active ? (descending ? "descending" : "ascending") : "none"}><button className="sort-button" onClick={() => onSort(value)}>{label}{active && <Icon name={descending ? "sortDown" : "sortUp"} />}</button></th>;
-}
 function PropertiesDialog({ entry, onClose }: { entry: ArchiveEntry; onClose: () => void }) {
   return <Modal className="properties-dialog" labelledBy="properties-title" onClose={onClose}><h2 id="properties-title">Entry Properties</h2><dl><dt>Path</dt><dd>{entry.path}</dd><dt>Type</dt><dd>{isSymbolicLink(entry) ? "Link" : entry.isDirectory ? "Folder" : entry.hardLink ? "File (hard link)" : "File"}</dd><dt>Size</dt><dd>{entry.size === null ? "Unknown" : formatBytes(entry.size)}</dd><dt>Compressed</dt><dd>{entry.packedSize === null ? "Unknown" : formatBytes(entry.packedSize)}</dd><dt>Ratio</dt><dd>{formatRatio(entry)}</dd><dt>Modified</dt><dd>{entry.modified ? formatModified(entry.modified, true) : "Unknown"}</dd><dt>Method</dt><dd>{entry.method ?? "Unknown"}</dd><dt>Encrypted</dt><dd>{entry.encrypted ? "Yes" : "No"}</dd></dl><div className="modal-actions"><button autoFocus onClick={onClose}>Close</button></div></Modal>;
 }

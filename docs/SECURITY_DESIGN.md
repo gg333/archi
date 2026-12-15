@@ -143,8 +143,7 @@ engine if its arguments contain an inline password switch. Rust holds passwords
 in zeroizing buffers for the duration of the operation.
 
 So that the user is not asked repeatedly, the window keeps the accepted password
-for the archive it has open in memory until that archive is closed, another is
-opened, or Archi quits. It is never written to settings, history, diagnostics,
+in memory for each open archive until its tab closes or Archi quits. It is never written to settings, history, diagnostics,
 or disk, and is discarded if the engine later rejects it. Passwords for archives
 handled from Finder without being opened are used for that operation only.
 
@@ -196,9 +195,11 @@ bits, scripts, Mach-O files, PE files, ELF files, and Java archives. A hard link
 is opened as the file it names, under the same rules. File contents are not sent
 through the WebView, and the preview copy is owner-only.
 
-Dragging an entry to Finder is an extraction of one file, not an Open. It uses
-the extraction size limit rather than the preview limit, allows scripts and
-executables, and keeps the archived permissions. The copy carries the archive's
+Dragging files or folders to Finder uses the extraction size limit, allows scripts
+and executables, and keeps archived permissions. Multiple entries and folders use
+the staged extraction pipeline in a private directory. Archi refuses an empty
+selection and withholds the handoff on missing roots, skipped links or warnings.
+Only selected roots are offered to Finder, outside the cleanup marker's path. The copy carries the archive's
 quarantine attribute, and Archi never launches it.
 
 Preview and drag-out copies are removed when Archi quits and again at the next

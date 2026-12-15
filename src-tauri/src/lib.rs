@@ -299,9 +299,10 @@ pub(crate) mod app_menu {
         let settings = item("settings", "Settings…", Some("CmdOrCtrl+,"))?;
         let new_archive = item("new-archive", "New Archive…", Some("CmdOrCtrl+N"))?;
         let open_archive = item("open-archive", "Open Archive…", Some("CmdOrCtrl+O"))?;
-        let close_archive = item("close-archive", "Close Archive", Some("CmdOrCtrl+Shift+W"))?;
+        let new_tab = item("new-tab", "Open in New Tab…", Some("CmdOrCtrl+T"))?;
+        let close_archive = item("close-archive", "Close Tab", Some("CmdOrCtrl+W"))?;
         let extract = item("extract", "Extract…", Some("CmdOrCtrl+E"))?;
-        let test = item("test", "Test Archive", Some("CmdOrCtrl+T"))?;
+        let test = item("test", "Test Archive", Some("CmdOrCtrl+Shift+T"))?;
         let add_files = item("add-files", "Add Files…", None)?;
         let add_folder = item("add-folder", "Add Folder…", None)?;
         let rename = item("rename", "Rename…", None)?;
@@ -350,6 +351,7 @@ pub(crate) mod app_menu {
                         &[
                             &new_archive,
                             &open_archive,
+                            &new_tab,
                             &recent,
                             &separator()?,
                             &close_archive,
@@ -528,6 +530,7 @@ pub fn run() {
             commands::start_extract,
             commands::open_archive_entry,
             commands::prepare_archive_entry,
+            commands::prepare_archive_selection,
             commands::create_archive,
             commands::add_to_archive,
             commands::delete_archive_entries,
@@ -535,6 +538,7 @@ pub fn run() {
             commands::set_archive_comment,
             commands::test_archive,
             commands::entry_page,
+            commands::release_archive,
             commands::view_entry_paths,
             commands::archive_folders,
             commands::archive_changed,

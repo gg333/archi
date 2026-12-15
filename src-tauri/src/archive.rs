@@ -198,6 +198,7 @@ pub struct ArchiveEntry {
     pub modified: Option<String>,
     pub encrypted: bool,
     pub method: Option<String>,
+    pub crc: Option<String>,
     pub is_link: bool,
     pub link_target: Option<String>,
     /// A second name for another file in the archive, rather than a pointer to a path.
@@ -1975,6 +1976,7 @@ fn parse_slt_entry(block: &str, fallback_path: Option<&str>) -> Result<ArchiveEn
     let mut modified = None;
     let mut encrypted = false;
     let mut method = None;
+    let mut crc = None;
     let mut is_link = false;
     let mut link_target = None;
     let mut hard_link = false;
@@ -1998,6 +2000,7 @@ fn parse_slt_entry(block: &str, fallback_path: Option<&str>) -> Result<ArchiveEn
             "Packed Size" => packed_size = parse_optional_number(value, "Packed Size")?,
             "Modified" if !value.is_empty() => modified = Some(value.to_string()),
             "Encrypted" => encrypted = value == "+",
+            "CRC" if !value.is_empty() => crc = Some(value.to_string()),
             "Method" if !value.is_empty() => method = Some(value.to_string()),
             "Symbolic Link" | "Hard Link" if !value.is_empty() => {
                 is_link = true;
@@ -2018,6 +2021,7 @@ fn parse_slt_entry(block: &str, fallback_path: Option<&str>) -> Result<ArchiveEn
         modified,
         encrypted,
         method,
+        crc,
         is_link,
         link_target,
         hard_link,

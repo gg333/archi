@@ -215,6 +215,51 @@ pub(crate) async fn open_archive_entry(
 }
 
 #[tauri::command]
+pub(crate) async fn prepare_archive_selection(
+    app: tauri::AppHandle,
+    jobs: tauri::State<'_, JobManager>,
+    data: tauri::State<'_, LocalData>,
+    path: String,
+    entries: Vec<String>,
+    password: Option<String>,
+) -> Result<Vec<String>, ArchiveError> {
+    let roots = safe_paths::drag_roots(&entries)?;
+    let limit = data.load()?.extraction_limit();
+    let directory = safe_paths::preview_directory(&preview_root(&app)?)?;
+    let payload = directory.path().join("items");
+    fs::create_dir(&payload).map_err(|e| ArchiveError::new("staging_failed", e.to_string()))?;
+    let result = start_extract(
+        jobs,
+        data,
+        path,
+        payload.to_string_lossy().into_owned(),
+        ConflictPolicy::Ask,
+        Some(entries),
+        password,
+        limit,
+        false,
+        false,
+    )
+    .await?;
+    let paths: Vec<_> = roots.iter().map(|p| payload.join(p)).collect();
+    if result.links_skipped != 0
+        || result.files_skipped != 0
+        || result.warning_count != 0
+        || paths.iter().any(|p| !p.exists())
+    {
+        return Err(ArchiveError::new(
+            "drag_incomplete",
+            "Some items could not be copied safely. Use Extract to review the results.",
+        ));
+    }
+    let _ = directory.keep();
+    Ok(paths
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect())
+}
+
+#[tauri::command]
 pub(crate) async fn prepare_archive_entry(
     app: tauri::AppHandle,
     jobs: tauri::State<'_, JobManager>,
@@ -646,6 +691,7 @@ pub(crate) async fn entry_page(
     path: String,
     folder: String,
     query: String,
+    filters: Option<crate::browser::SearchFilters>,
     file_type: String,
     sort: SortKey,
     descending: bool,
@@ -659,6 +705,7 @@ pub(crate) async fn entry_page(
             &path,
             &folder,
             &query,
+            &filters.unwrap_or_default(),
             &file_type,
             sort,
             descending,
@@ -677,15 +724,31 @@ pub(crate) async fn view_entry_paths(
     path: String,
     folder: String,
     query: String,
+    filters: Option<crate::browser::SearchFilters>,
     file_type: String,
     show_hidden: bool,
 ) -> Result<Vec<String>, ArchiveError> {
     let archives = archives.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        archives.paths(&path, &folder, &query, &file_type, show_hidden)
+        archives.paths(
+            &path,
+            &folder,
+            &query,
+            &filters.unwrap_or_default(),
+            &file_type,
+            show_hidden,
+        )
     })
     .await
     .map_err(task_error)?
+}
+
+#[tauri::command]
+pub(crate) fn release_archive(
+    archives: tauri::State<'_, ArchiveStore>,
+    path: String,
+) -> Result<(), ArchiveError> {
+    archives.release(&path)
 }
 
 #[tauri::command]
@@ -1558,6 +1621,7 @@ mod tests {
                 modified: None,
                 encrypted: false,
                 method: None,
+                crc: None,
                 is_link: false,
                 link_target: None,
                 hard_link: false,
@@ -1570,6 +1634,7 @@ mod tests {
                 modified: None,
                 encrypted: false,
                 method: None,
+                crc: None,
                 is_link: false,
                 link_target: None,
                 hard_link: false,
@@ -1891,6 +1956,7 @@ mod tests {
             modified: None,
             encrypted: false,
             method: None,
+            crc: None,
             is_link: false,
             link_target: None,
             hard_link: false,

@@ -553,6 +553,38 @@ pub(crate) fn validate_preview_entry(
     Ok(())
 }
 
+pub(crate) fn preview_directory(preview_root: &Path) -> Result<tempfile::TempDir, ArchiveError> {
+    prepare_preview_root(preview_root)?;
+    let directory = tempfile::Builder::new()
+        .prefix(PREVIEW_PREFIX)
+        .tempdir_in(preview_root)
+        .map_err(preview_io_error)?;
+    restrict_preview_directory(directory.path())?;
+    let marker = directory.path().join(PREVIEW_MARKER);
+    File::create(&marker).map_err(preview_io_error)?;
+    restrict_preview_file(&marker)?;
+    Ok(directory)
+}
+
+// Keep the cleanup marker outside the payload, and hand Finder only selected roots.
+pub(crate) fn drag_roots(entries: &[String]) -> Result<Vec<PathBuf>, ArchiveError> {
+    let mut paths = std::collections::BTreeSet::new();
+    for entry in entries {
+        paths.insert(safe_components(entry)?.iter().collect::<PathBuf>());
+    }
+    if paths.is_empty() {
+        return Err(ArchiveError::new(
+            "entry_not_found",
+            "Select files or folders to drag",
+        ));
+    }
+    Ok(paths
+        .iter()
+        .filter(|p| !p.ancestors().skip(1).any(|a| paths.contains(a)))
+        .cloned()
+        .collect())
+}
+
 pub(crate) fn persist_preview_file(
     staging: &Path,
     selected_path: &str,
@@ -593,15 +625,7 @@ pub(crate) fn persist_preview_file(
         return Err(executable_preview_error());
     }
 
-    prepare_preview_root(preview_root)?;
-    let directory = tempfile::Builder::new()
-        .prefix(PREVIEW_PREFIX)
-        .tempdir_in(preview_root)
-        .map_err(preview_io_error)?;
-    restrict_preview_directory(directory.path())?;
-    let marker = directory.path().join(PREVIEW_MARKER);
-    File::create(&marker).map_err(preview_io_error)?;
-    restrict_preview_file(&marker)?;
+    let directory = preview_directory(preview_root)?;
     let file_name = source.file_name().ok_or_else(|| {
         ArchiveError::new("preview_output_invalid", "The preview file has no name")
     })?;
@@ -1853,6 +1877,15 @@ mod tests {
 
     static STAGING_TEST_LOCK: Mutex<()> = Mutex::new(());
 
+    #[test]
+    fn drag_selection_uses_only_safe_top_level_roots() {
+        let roots = drag_roots(&["a/b".into(), "a".into(), "a".into(), "ab/file".into()]).unwrap();
+        assert_eq!(roots, [PathBuf::from("a"), PathBuf::from("ab/file")]);
+        assert!(drag_roots(&[]).is_err());
+        assert!(drag_roots(&["../outside".into()]).is_err());
+        assert!(drag_roots(&["/absolute".into()]).is_err());
+    }
+
     fn preview_entry(path: &str, size: Option<u64>) -> ArchiveEntry {
         ArchiveEntry {
             path: path.to_string(),
@@ -1862,6 +1895,7 @@ mod tests {
             modified: None,
             encrypted: false,
             method: None,
+            crc: None,
             is_link: false,
             link_target: None,
             hard_link: false,
