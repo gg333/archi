@@ -50,8 +50,8 @@ pub(crate) struct ArchiveRewrite {
     fingerprint: RewriteFingerprint,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct RewriteFingerprint {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct RewriteFingerprint {
     len: u64,
     modified: Option<SystemTime>,
     #[cfg(unix)]
@@ -64,14 +64,35 @@ struct RewriteFingerprint {
     changed_nanoseconds: i64,
 }
 
+pub(crate) fn archive_changed() -> ArchiveError {
+    ArchiveError::new(
+        "archive_changed",
+        "This archive changed on disk. Reload it before editing.",
+    )
+}
+
 impl ArchiveRewrite {
+    #[cfg(test)]
     pub(crate) fn create(source: &Path) -> Result<Self, ArchiveError> {
+        Self::from_version(
+            source,
+            rewrite_fingerprint(&fs::symlink_metadata(source).map_err(path_io_error)?),
+        )
+    }
+
+    pub(crate) fn from_version(
+        source: &Path,
+        expected: RewriteFingerprint,
+    ) -> Result<Self, ArchiveError> {
         let metadata = fs::symlink_metadata(source).map_err(path_io_error)?;
         if !source.is_absolute() || !metadata.is_file() || metadata.file_type().is_symlink() {
             return Err(ArchiveError::new(
                 "archive_not_writable",
                 "Only regular archive files can be modified",
             ));
+        }
+        if rewrite_fingerprint(&metadata) != expected {
+            return Err(archive_changed());
         }
         let parent = source.parent().ok_or_else(|| {
             ArchiveError::new("archive_not_writable", "The archive has no parent folder")
@@ -87,7 +108,13 @@ impl ArchiveRewrite {
             .tempfile_in(parent)
             .map_err(destination_error)?;
         let mut input = File::open(source).map_err(path_io_error)?;
+        if rewrite_fingerprint(&input.metadata().map_err(path_io_error)?) != expected {
+            return Err(archive_changed());
+        }
         io::copy(&mut input, temporary.as_file_mut()).map_err(destination_error)?;
+        if rewrite_fingerprint(&input.metadata().map_err(path_io_error)?) != expected {
+            return Err(archive_changed());
+        }
         temporary
             .as_file()
             .set_permissions(metadata.permissions())
@@ -202,7 +229,7 @@ fn sync_parent(_: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn rewrite_fingerprint(metadata: &fs::Metadata) -> RewriteFingerprint {
+pub(crate) fn rewrite_fingerprint(metadata: &fs::Metadata) -> RewriteFingerprint {
     #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
     RewriteFingerprint {
@@ -338,9 +365,6 @@ fn move_without_copy(source: &Path, target: &Path) -> io::Result<bool> {
             let _ = error.path.keep();
             match error.error.kind() {
                 io::ErrorKind::AlreadyExists => Err(error.error),
-                _ if lacks_exclusive_rename(&error.error) && is_vacant(target) => {
-                    Ok(fs::rename(source, target).is_ok())
-                }
                 _ => Ok(false),
             }
         }
@@ -358,16 +382,27 @@ fn is_vacant(path: &Path) -> bool {
     matches!(fs::symlink_metadata(path), Err(error) if error.kind() == io::ErrorKind::NotFound)
 }
 
-/// Gives a finished temporary file its final name without replacing anything. exFAT and
-/// FAT volumes offer no atomic way to do that, so there the name is checked and then taken.
+/// FAT volumes may lack exclusive rename. Reserve the name with create_new
+/// and copy instead of racing a separate existence check against rename.
 fn persist_new(temporary: tempfile::NamedTempFile, target: &Path) -> io::Result<()> {
     match temporary.persist_noclobber(target) {
         Ok(_) => Ok(()),
-        Err(error) if lacks_exclusive_rename(&error.error) && is_vacant(target) => error
-            .file
-            .persist(target)
-            .map(|_| ())
-            .map_err(|error| error.error),
+        Err(error) if lacks_exclusive_rename(&error.error) => {
+            let mut source = error.file.reopen()?;
+            let mut output = File::create_new(target)?;
+            let copied = (|| {
+                io::copy(&mut source, &mut output)?;
+                let metadata = source.metadata()?;
+                output.set_permissions(metadata.permissions())?;
+                output.set_modified(metadata.modified()?)?;
+                quarantine::copy(error.file.path(), target)?;
+                output.sync_all()
+            })();
+            if copied.is_err() {
+                let _ = fs::remove_file(target);
+            }
+            copied
+        }
         Err(error) => Err(error.error),
     }
 }
@@ -693,6 +728,12 @@ pub fn commit_staging(
     policy: ConflictPolicy,
 ) -> Result<CommitSummary, ArchiveError> {
     validate_staging(staging)?;
+    if fs::symlink_metadata(destination).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(ArchiveError::new(
+            "unsafe_link",
+            "The destination is a symbolic link. Choose a folder directly.",
+        ));
+    }
     fs::create_dir_all(destination).map_err(destination_error)?;
     let destination = destination.canonicalize().map_err(destination_error)?;
     let protected_source = protected_source.canonicalize().map_err(|error| {
@@ -731,21 +772,97 @@ pub fn commit_staging(
         let target = destination.join(source.file_name().ok_or_else(|| {
             ArchiveError::new("unsafe_path", "An extracted entry had no file name")
         })?);
-        commit_entry(&source, &target, policy, &mut summary, &mut index, staging)?;
+        if let Err(error) =
+            commit_entry(&source, &target, policy, &mut summary, &mut index, staging)
+        {
+            return Err(ArchiveError::new("extraction_incomplete", format!(
+                "Extraction stopped at {}. Installed {} file(s), skipped {} in {}. Check this folder before retrying with Keep Both. {}",
+                target.display(), summary.files_extracted, summary.files_skipped, destination.display(), error.message
+            )));
+        }
     }
     Ok(summary)
 }
 
 pub fn install_created_archive(source: &Path, destination: &Path) -> Result<(), ArchiveError> {
-    install_created_archives(&[source.to_path_buf()], source, destination, false, false).map(|_| ())
+    install_approved(&[source.to_path_buf()], source, destination, &[]).map(|_| ())
 }
 
-pub(crate) fn install_created_archives(
+// An approval identifies the exact set the user saw, including the unsplit base.
+// Keep full-width inode and time values out of JavaScript numbers.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub(crate) struct OutputFile {
+    path: PathBuf,
+    version: String,
+}
+
+fn output_version(path: &Path) -> Result<RewriteFingerprint, ArchiveError> {
+    let metadata = fs::symlink_metadata(path).map_err(destination_error)?;
+    if !metadata.is_file() {
+        return Err(ArchiveError::new(
+            "output_exists",
+            "Choose a regular file or a new name.",
+        ));
+    }
+    Ok(rewrite_fingerprint(&metadata))
+}
+
+pub(crate) fn output_files(base: &Path, split: bool) -> Result<Vec<OutputFile>, ArchiveError> {
+    let mut paths = if split {
+        existing_volumes(base)?
+    } else {
+        Vec::new()
+    };
+    if !is_vacant(base) {
+        paths.insert(0, base.to_owned());
+    }
+    paths
+        .into_iter()
+        .map(|path| {
+            Ok(OutputFile {
+                version: format!("{:?}", output_version(&path)?),
+                path,
+            })
+        })
+        .collect()
+}
+
+fn output_changed() -> ArchiveError {
+    ArchiveError::new(
+        "output_changed",
+        "The destination changed. Review the files and choose a save location again.",
+    )
+}
+
+pub(crate) fn check_output(
+    base: &Path,
+    split: bool,
+    approved: &[OutputFile],
+) -> Result<(), ArchiveError> {
+    if output_files(base, split)? != approved {
+        return Err(output_changed());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+fn install_created_archives(
     sources: &[PathBuf],
     source_base: &Path,
     destination_base: &Path,
     replace_existing: bool,
     replace_volumes: bool,
+) -> Result<Vec<PathBuf>, ArchiveError> {
+    let mut approved = output_files(destination_base, replace_volumes)?;
+    approved.retain(|file| replace_existing || file.path != destination_base);
+    install_approved(sources, source_base, destination_base, &approved)
+}
+
+pub(crate) fn install_approved(
+    sources: &[PathBuf],
+    source_base: &Path,
+    destination_base: &Path,
+    approved: &[OutputFile],
 ) -> Result<Vec<PathBuf>, ArchiveError> {
     if sources.is_empty() {
         return Err(ArchiveError::new(
@@ -808,44 +925,55 @@ pub(crate) fn install_created_archives(
             )
         })?;
         let target = parent.join(format!("{destination_name}{suffix}"));
-        // Only the exact file the user confirmed may be replaced, never a differently
-        // spelled equivalent. An existing volume set is moved aside as a whole below.
-        let replace = replace_existing && suffix.is_empty();
         split |= !suffix.is_empty();
-        if !suffix.is_empty() && replace_volumes {
-            targets.push((target, false));
-            continue;
-        }
         if let Some(existing) = existing_equivalent(&target)? {
-            let replaceable = replace
-                && existing == target
-                && fs::symlink_metadata(&existing).is_ok_and(|metadata| metadata.is_file());
-            if !replaceable {
+            if existing != target || !approved.iter().any(|file| file.path == target) {
                 return Err(ArchiveError::new(
                     "output_exists",
                     format!("An item already exists at {}", target.display()),
                 ));
             }
         }
-        targets.push((target, replace));
+        targets.push(target);
     }
 
-    // Replacing a split archive retires every volume of the old set, including ones the
-    // new set is too short to overwrite. They are kept until the new set is in place.
+    check_output(destination_base, split, approved)?;
     let mut retired = Vec::new();
-    if split && replace_volumes {
-        for volume in existing_volumes(destination_base)? {
+    for file in approved {
+        let retire = || {
             let backup = unique_internal_path(parent, ".archive-app-backup-")?;
-            if let Err(error) = fs::rename(&volume, &backup) {
-                restore_retired(&retired);
-                return Err(destination_error(error));
+            let before = output_version(&file.path)?;
+            if format!("{before:?}") != file.version {
+                return Err(output_changed());
             }
-            retired.push((volume, backup));
+            fs::rename(&file.path, &backup).map_err(destination_error)?;
+            // The rename changes ctime. Check the moved identity as well, so
+            // a different file arriving between stat and rename is preserved.
+            let unchanged = output_version(&backup).is_ok_and(|mut after| {
+                #[cfg(unix)]
+                {
+                    after.changed_seconds = before.changed_seconds;
+                    after.changed_nanoseconds = before.changed_nanoseconds;
+                }
+                after == before
+            });
+            if !unchanged {
+                let _ = move_without_copy(&backup, &file.path);
+                return Err(output_changed());
+            }
+            Ok((file.path.clone(), backup))
+        };
+        match retire() {
+            Ok(pair) => retired.push(pair),
+            Err(error) => {
+                restore_retired(&retired);
+                return Err(error);
+            }
         }
     }
     let mut installed = Vec::with_capacity(sources.len());
-    for (source, (target, replace)) in sources.iter().zip(&targets) {
-        match install_archive_file(source, target, *replace, parent) {
+    for (source, target) in sources.iter().zip(&targets) {
+        match install_archive_file(source, target, parent) {
             Ok(()) => installed.push(target.to_path_buf()),
             Err(error) => {
                 for path in &installed {
@@ -859,19 +987,12 @@ pub(crate) fn install_created_archives(
     for (_, backup) in retired {
         let _ = fs::remove_file(backup);
     }
-    // The save panel confirmed replacing this single file; a split set takes its place.
-    if split
-        && replace_existing
-        && fs::symlink_metadata(destination_base).is_ok_and(|m| m.is_file())
-    {
-        let _ = fs::remove_file(destination_base);
-    }
     Ok(installed)
 }
 
 fn restore_retired(retired: &[(PathBuf, PathBuf)]) {
     for (volume, backup) in retired {
-        let _ = fs::rename(backup, volume);
+        let _ = move_without_copy(backup, volume);
     }
 }
 
@@ -903,21 +1024,11 @@ pub(crate) fn existing_volumes(base: &Path) -> Result<Vec<PathBuf>, ArchiveError
 
 /// Puts one finished archive file at its destination, moving it when the workspace shares
 /// the destination's volume and copying it otherwise.
-fn install_archive_file(
-    source: &Path,
-    target: &Path,
-    replace: bool,
-    parent: &Path,
-) -> Result<(), ArchiveError> {
+fn install_archive_file(source: &Path, target: &Path, parent: &Path) -> Result<(), ArchiveError> {
     File::open(source)
         .and_then(|file| file.sync_all())
         .map_err(path_io_error)?;
-    let moved = if replace {
-        fs::rename(source, target).is_ok()
-    } else {
-        move_without_copy(source, target).map_err(destination_error)?
-    };
-    if moved {
+    if move_without_copy(source, target).map_err(destination_error)? {
         return Ok(());
     }
     let mut temporary = tempfile::Builder::new()
@@ -928,15 +1039,7 @@ fn install_archive_file(
     io::copy(&mut input, temporary.as_file_mut()).map_err(destination_error)?;
     temporary.as_file_mut().flush().map_err(destination_error)?;
     temporary.as_file().sync_all().map_err(destination_error)?;
-    let persisted = if replace {
-        temporary
-            .persist(target)
-            .map(|_| ())
-            .map_err(|error| error.error)
-    } else {
-        persist_new(temporary, target)
-    };
-    persisted.map_err(destination_error)
+    persist_new(temporary, target).map_err(destination_error)
 }
 
 #[derive(Debug)]
@@ -1283,11 +1386,11 @@ fn commit_entry(
         }
     };
     install_file(source, &final_target, replace.as_deref(), quarantine_source)?;
+    summary.files_extracted += 1;
     if let Some(existing) = replace {
         index.remove(&existing)?;
     }
     index.record(&final_target)?;
-    summary.files_extracted += 1;
     Ok(())
 }
 
@@ -1830,6 +1933,53 @@ mod tests {
         );
         assert!(unrelated.exists());
         assert!(!preview.exists());
+    }
+
+    #[test]
+    fn late_install_error_reports_the_committed_files() {
+        let root = tempfile::tempdir().unwrap();
+        let stage = root.path().join("stage");
+        let out = root.path().join("out");
+        let archive = root.path().join("input.zip");
+        fs::create_dir(&stage).unwrap();
+        fs::create_dir(&out).unwrap();
+        fs::write(&archive, "archive").unwrap();
+        fs::write(stage.join("first"), "installed").unwrap();
+        // The second entry fits, but adding a Keep Both suffix exceeds NAME_MAX.
+        let name = "z".repeat(255);
+        fs::write(stage.join(&name), "second").unwrap();
+        fs::write(out.join(&name), "existing").unwrap();
+        let error = commit_staging(&stage, &out, &archive, ConflictPolicy::KeepBoth).unwrap_err();
+        assert_eq!(error.code, "extraction_incomplete");
+        assert!(error.message.contains("Installed 1 file"));
+        assert!(error.message.contains(out.to_str().unwrap()));
+        assert_eq!(fs::read(out.join("first")).unwrap(), b"installed");
+        assert_eq!(fs::read(out.join(name)).unwrap(), b"existing");
+    }
+
+    #[test]
+    fn output_approval_expires_on_new_or_changed_files_and_volumes() {
+        let root = tempfile::tempdir().unwrap();
+        let output = root.path().join("output.zip");
+        let staged = root.path().join("staged.zip");
+        fs::write(&staged, "archive").unwrap();
+        let empty = output_files(&output, false).unwrap();
+        fs::write(&output, "old").unwrap();
+        assert!(install_approved(std::slice::from_ref(&staged), &staged, &output, &empty).is_err());
+        let original = output_files(&output, false).unwrap();
+        fs::write(&output, "changed").unwrap();
+        assert!(
+            install_approved(std::slice::from_ref(&staged), &staged, &output, &original).is_err()
+        );
+        let volume = root.path().join("output.zip.001");
+        fs::write(&volume, "previous").unwrap();
+        let approved = output_files(&output, true).unwrap();
+        let part = root.path().join("staged.zip.001");
+        fs::write(&part, "new").unwrap();
+        fs::write(&volume, "changed volume").unwrap();
+        assert!(install_approved(&[part], &staged, &output, &approved).is_err());
+        assert_eq!(fs::read(output).unwrap(), b"changed");
+        assert_eq!(fs::read(volume).unwrap(), b"changed volume");
     }
 
     #[test]

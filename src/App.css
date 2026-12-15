@@ -422,7 +422,6 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
   .form-grid { grid-template-columns: 1fr; }
   .job-details { align-items: flex-start; flex-direction: column; }
   .job-details span:nth-child(2) { margin-left: 0; }
-  th:nth-child(4), td:nth-child(4), th:nth-child(5), td:nth-child(5), th:nth-child(6), td:nth-child(6) { display: none; }
 }
 
 
@@ -609,4 +608,67 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
   .toolbar-search { width: 132px; }
   .toolbar-search:focus-within { width: 170px; }
   .empty-state { padding-top: 48px; }
+}
+
+/* The main action runs the current selection. Only the chevron opens a menu. */
+.mac-toolbar { gap: 14px; min-height: 56px; }
+.toolbar-actions { gap: 9px; }
+.toolbar-nav { gap: 2px; }
+.toolbar-nav button, .toolbar-actions > .more-menu-wrap > button {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.toolbar-nav button:hover:not(:disabled),
+.toolbar-actions > .more-menu-wrap > button:hover:not(:disabled) { background: var(--hover); border-color: transparent; }
+.extract-split { display: inline-flex; align-items: stretch; }
+.extract-split > button { border-radius: 7px 0 0 7px; padding-inline: 12px; }
+.extract-split .extract-chevron {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding-inline: 6px;
+  border-radius: 0 7px 7px 0;
+  border-left: 1px solid rgb(255 255 255 / 35%);
+}
+.extract-chevron svg { width: 13px; height: 13px; }
+.extract-split .toolbar-more-menu { min-width: 220px; max-width: 360px; width: max-content; }
+.toolbar-more-menu button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toolbar-more-menu hr { border: 0; border-top: 1px solid var(--separator); margin: 4px; }
+.compact-table :is(td, th):nth-child(4) { width: 178px; text-align: left; }
+.compact-table th:nth-child(4) .sort-button { justify-content: flex-start; }
+.detailed-table { min-width: 715px; }
+.status-bar { gap: 12px; min-height: 32px; font-size: 12px; }
+.status-counts { margin-left: auto; }
+.destination-link { border: 0; box-shadow: none; background: transparent; color: var(--accent-text); font-size: 12px; padding: 1px 4px; flex-shrink: 0; }
+.create-dialog .save-folder { overflow-wrap: anywhere; font-size: 12px; margin-top: -9px; }
+.create-dialog .source-list { padding-left: 0; }
+.create-advanced { padding-top: 12px; border-top: 1px solid var(--separator); }
+.create-advanced summary { font-size: 13px; font-weight: 500; cursor: pointer; }
+.create-advanced .form-grid { margin-top: 12px; }
+.error-banner p { overflow-wrap: anywhere; max-height: 7em; overflow-y: auto; }
+@media (max-width: 850px) {
+  .toolbar-actions { gap: 5px; }
+  .toolbar-actions .toolbar-label-button { padding-inline: 7px; }
+  .compact-table :is(td, th):nth-child(4) { width: 150px; }
+  .folder-sidebar { width: 168px; }
+  .status-bar { font-size: 11px; }
+}
+
+.sidebar-root span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.create-dialog .modal-actions, .settings-dialog .modal-actions {
+  position: sticky;
+  bottom: -20px;
+  margin: 0 -20px -20px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--separator);
+  background: var(--surface);
+}
+.create-dialog .header-actions button, .modal-actions button { font-size: 13px; padding: 7px 12px; }
+.create-dialog .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.create-dialog .form-grid label { min-width: 0; }
+@media (max-height: 560px) {
+  .create-dialog, .settings-dialog { gap: 10px; max-height: calc(100vh - 20px); }
+  .create-dialog .source-list { max-height: 70px; margin-top: -4px; }
+  .create-dialog .save-folder { margin-top: -5px; }
 }

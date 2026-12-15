@@ -27,6 +27,15 @@ pub(crate) enum ExtractionDestination {
     Custom,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum FinderOpen {
+    #[default]
+    Browse,
+    Extract,
+    Ask,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Settings {
@@ -37,6 +46,10 @@ pub(crate) struct Settings {
     zip_compression: CompressionLevel,
     #[serde(default = "default_compression")]
     seven_zip_compression: CompressionLevel,
+    #[serde(default)]
+    finder_open: FinderOpen,
+    #[serde(default)]
+    close_after_extract: bool,
     extraction_destination: ExtractionDestination,
     custom_destination: Option<String>,
     reveal_on_completion: bool,
@@ -59,7 +72,9 @@ impl Default for Settings {
             default_compression: CompressionLevel::Normal,
             zip_compression: CompressionLevel::Normal,
             seven_zip_compression: CompressionLevel::Normal,
-            extraction_destination: ExtractionDestination::Ask,
+            finder_open: FinderOpen::Browse,
+            close_after_extract: false,
+            extraction_destination: ExtractionDestination::Sibling,
             custom_destination: None,
             reveal_on_completion: true,
             notifications: false,
@@ -149,6 +164,10 @@ impl LocalData {
 
     pub(crate) fn load(&self) -> Result<Settings, ArchiveError> {
         let _guard = self.0.lock.lock().map_err(lock_error)?;
+        self.load_locked()
+    }
+
+    fn load_locked(&self) -> Result<Settings, ArchiveError> {
         let path = self.0.directory.join("settings.json");
         if !path.exists() {
             return Ok(Settings::default());
@@ -205,13 +224,13 @@ impl LocalData {
 
     pub(crate) fn recent_archives(&self) -> Result<Vec<String>, ArchiveError> {
         let _guard = self.0.lock.lock().map_err(lock_error)?;
+        if !self.load_locked()?.history_enabled {
+            return Ok(Vec::new());
+        }
         read_recents(&self.0.directory)
     }
 
     pub(crate) fn record_recent(&self, path: &Path) -> Result<(), ArchiveError> {
-        if !self.load()?.history_enabled {
-            return Ok(());
-        }
         let path = path.canonicalize().map_err(settings_error)?;
         if !path.is_file() {
             return Err(ArchiveError::new(
@@ -221,6 +240,9 @@ impl LocalData {
         }
         let path = path.to_string_lossy().into_owned();
         let _guard = self.0.lock.lock().map_err(lock_error)?;
+        if !self.load_locked()?.history_enabled {
+            return Ok(());
+        }
         let mut recents = read_recents(&self.0.directory)?;
         recents.retain(|value| value != &path);
         recents.insert(0, path);
@@ -573,6 +595,24 @@ mod tests {
     }
 
     #[test]
+    fn history_disabled_hides_leftovers_and_prevents_new_writes() {
+        let directory = tempfile::tempdir().unwrap();
+        let data = data(directory.path().to_owned());
+        let file = directory.path().join("input.zip");
+        fs::write(&file, "archive").unwrap();
+        data.save(Settings {
+            history_enabled: false,
+            ..Settings::default()
+        })
+        .unwrap();
+        data.record_recent(&file).unwrap();
+        let history = directory.path().join("recent-archives.json");
+        assert!(!history.exists());
+        fs::write(history, "invalid leftover").unwrap();
+        assert!(data.recent_archives().unwrap().is_empty());
+    }
+
+    #[test]
     fn frontend_settings_contract_uses_camel_case_fields() {
         assert_eq!(
             serde_json::to_value(Settings::default()).unwrap(),
@@ -582,7 +622,9 @@ mod tests {
                 "defaultCompression": "normal",
                 "zipCompression": "normal",
                 "sevenZipCompression": "normal",
-                "extractionDestination": "ask",
+                "finderOpen": "browse",
+                "closeAfterExtract": false,
+                "extractionDestination": "sibling",
                 "customDestination": null,
                 "revealOnCompletion": true,
                 "notifications": false,

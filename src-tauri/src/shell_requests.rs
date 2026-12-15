@@ -140,6 +140,15 @@ impl ShellRequestStore {
         }
     }
 
+    pub(crate) fn idle(&self) -> bool {
+        self.0.queue.lock().is_ok_and(|queue| queue.is_empty())
+            && self
+                .0
+                .rejections
+                .lock()
+                .is_ok_and(|errors| errors.is_empty())
+    }
+
     pub(crate) fn take_rejections(&self) -> Vec<String> {
         self.0
             .rejections

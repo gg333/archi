@@ -1,3 +1,26 @@
+# Archi 0.7.0 · Local preview
+
+This build is for local testing. The public download still points to the previous release.
+
+## Working with archives
+
+- Click Extract to unpack the selected items, or the entire archive if nothing is selected. New settings default to an archive-named folder beside the original. Existing destination preferences are preserved. If you prefer to choose each time, Archi opens the folder picker.
+- Use the arrow beside Extract for Extract Here, a named folder, a different destination or detailed options. Quick extraction asks about conflicts. The explicit options dialog also supports Skip, Keep Both and Replace.
+- Find Test Archive and Show Compression Columns under More. The status bar distinguishes the visible item count from the archive total and shows sizes. Open Folder goes to the actual extraction or creation destination.
+- New Archive suggests an available name based on your files or folder. Choose another name or location with Choose. Compression and splitting are under Advanced options. Cancelling discards the draft. Failed creation clears the passwords.
+- Finder integration settings let you browse, extract automatically or choose each time. Automatic extraction uses a custom destination when configured, otherwise the archive's parent. Multiple top-level items go into their own folder. Existing files are kept. Optional auto-close applies only after a clean Finder open extraction with no archive being browsed. Explicit Services retain their own actions.
+
+## Reliability and data handling
+
+- Finder requests wait for settings and survive jobs and dialogs. Empty selections give an actionable error. Integration status describes app support. Service visibility is controlled by macOS.
+- Edits check the open version of the archive before rewriting it. Creation asks for approval for existing files, including split sets, and checks their identities again before installation.
+- Disabling history prevents subsequent writes and hides leftover history. Changing views clears selection and invalidates pending Select All responses.
+- If extraction stops during installation, the error reports the destination and completed counts. Already installed files can remain. Inspect the destination before retrying.
+- The listing parser reads one record at a time. It rejects technical listings over 128 MiB, records over 1 MiB and more than one million entries. These limits apply to engine metadata, separately from the expanded file size setting.
+- Icons are requested in groups of up to 100. Responses include only requested icons and missing icons can be requested again on later views.
+
+---
+
 # Archi 0.6.1 release notes
 
 **Release status:** Signed and notarized macOS build. The manual release checklist is only partly complete for this build.

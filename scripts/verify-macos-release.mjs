@@ -1,3 +1,4 @@
+import { verifyMacFrontend } from "./verify-macos-frontend.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -140,6 +141,7 @@ try {
     }
   }
 
+  verifyMacFrontend(executable);
   verifySignature(app);
   verifySignature(sevenZip);
   verifySignature(dmg);

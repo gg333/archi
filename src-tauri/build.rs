@@ -39,6 +39,19 @@ fn verify_sidecars() {
 fn main() {
     verify_sidecars();
 
+    // Tauri can embed an empty directory without reporting a build error.
+    // Watch the directory itself so a subsequent build also recovers from
+    // an earlier packaging attempt with missing assets.
+    if env::var("PROFILE").as_deref() == Ok("release") {
+        println!("cargo:rerun-if-changed=../dist");
+        let index = fs::read_to_string("../dist/index.html")
+            .expect("Build the frontend before packaging Archi");
+        assert!(
+            index.contains("id=\"root\"") && index.contains("/assets/"),
+            "The frontend entry point is incomplete"
+        );
+    }
+
     #[cfg(target_os = "macos")]
     {
         println!("cargo:rerun-if-changed=macos/archive_services.m");

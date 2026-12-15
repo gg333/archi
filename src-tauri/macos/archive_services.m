@@ -40,13 +40,6 @@ extern bool archive_app_should_terminate(void);
       readObjectsForClasses:@[ [NSURL class] ]
                     options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
 
-  if (urls.count == 0) {
-    if (error != NULL) {
-      *error = @"Archi did not receive any file URLs.";
-    }
-    return;
-  }
-
   NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithCapacity:urls.count];
   for (NSURL *url in urls) {
     if (url.isFileURL && url.path != nil) {
@@ -54,11 +47,10 @@ extern bool archive_app_should_terminate(void);
     }
   }
 
-  if (paths.count == 0) {
-    if (error != NULL) {
-      *error = @"Archi did not receive any valid file URLs.";
-    }
-    return;
+  // A one-way Service caller may never display the AppKit error. Forward
+  // the empty selection too, so Archi can explain what happened on launch.
+  if (paths.count == 0 && error != NULL) {
+    *error = @"Archi did not receive any valid file URLs.";
   }
 
   NSData *jsonData = [NSJSONSerialization dataWithJSONObject:paths options:0 error:nil];

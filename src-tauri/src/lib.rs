@@ -93,10 +93,13 @@ mod macos_services {
         requests.set_provider_registered(true);
         let _ = REQUESTS.set(requests.clone());
         unsafe { archive_app_register_services() };
-        unsafe { archive_app_install_quit_guard() };
         for paths in take_pending_documents() {
             dispatch(app.clone(), requests.clone(), "open".to_string(), paths);
         }
+    }
+
+    pub(super) fn install_quit_guard() {
+        unsafe { archive_app_install_quit_guard() };
     }
 
     pub(super) fn open_documents(paths: Vec<String>) {
@@ -123,11 +126,15 @@ mod macos_services {
         let Ok(mut cache) = cache.lock() else {
             return HashMap::new();
         };
+        let mut result = HashMap::new();
         for key in keys.into_iter().take(100) {
-            if cache.contains_key(&key)
-                || !(key == "__folder__"
-                    || (1..=16).contains(&key.len())
-                        && key.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+            if let Some(value) = cache.get(&key) {
+                result.insert(key, value.clone());
+                continue;
+            }
+            if !(key == "__folder__"
+                || (1..=16).contains(&key.len())
+                    && key.bytes().all(|byte| byte.is_ascii_alphanumeric()))
             {
                 continue;
             }
@@ -142,9 +149,13 @@ mod macos_services {
                 .to_string_lossy()
                 .into_owned();
             unsafe { archive_app_free_string(pointer) };
+            if cache.len() >= 512 {
+                cache.clear();
+            }
+            result.insert(key.clone(), value.clone());
             cache.insert(key, value);
         }
-        cache.clone()
+        result
     }
 
     #[unsafe(no_mangle)]
@@ -214,7 +225,9 @@ mod macos_services {
             .map_err(|error| format!("invalid macOS Service paths: {error}"))?;
 
         if paths.is_empty() {
-            return Err("macOS Service returned no paths".to_string());
+            return Err(
+                "Finder sent no files. Select the files again and retry the Service.".to_string(),
+            );
         }
 
         Ok((action, paths))
@@ -233,6 +246,14 @@ mod macos_services {
                 unsafe { decode_request(action.as_ptr(), paths.as_ptr()) }.unwrap();
             assert_eq!(action, "inspect");
             assert_eq!(paths, ["/tmp/one.zip", "/tmp/two.7z"]);
+        }
+
+        #[test]
+        fn empty_finder_selection_has_an_actionable_error() {
+            let action = CString::new("extract_here").unwrap();
+            let paths = CString::new("[]").unwrap();
+            let error = unsafe { decode_request(action.as_ptr(), paths.as_ptr()) }.unwrap_err();
+            assert!(error.contains("Finder sent no files"));
         }
 
         #[test]
@@ -483,8 +504,6 @@ pub fn run() {
         .on_menu_event(|app, event| app_menu::handle_event(app, event.id().as_ref()))
         .setup(|app| {
             app.manage(settings::LocalData::initialize(app.handle())?);
-            let shell_requests = shell_requests::ShellRequestStore::initialize(app.handle())?;
-            app.manage(shell_requests.clone());
             if let Err(error) = safe_paths::cleanup_stale_staging() {
                 eprintln!("Stale extraction cleanup failed: {error}");
             }
@@ -501,7 +520,7 @@ pub fn run() {
                 Err(error) => eprintln!("Preview cache is unavailable: {error}"),
             }
             #[cfg(target_os = "macos")]
-            macos_services::register(app.handle().clone(), shell_requests);
+            macos_services::install_quit_guard();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -532,14 +551,26 @@ pub fn run() {
             commands::export_diagnostics,
             commands::set_menu_enabled,
             commands::set_recent_menu,
+            commands::close_after_extraction,
             commands::take_shell_requests,
             commands::take_shell_rejections,
             commands::shell_integration_status,
+            commands::suggest_output,
+            commands::output_files,
             commands::default_zip_output,
             commands::entry_icons
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
+
+    // AppKit can deliver the launching Service before Tauri runs setup on Ready.
+    // The application exists after build(), so install its provider and queue
+    // before starting the event loop. The webview drains them after setup.
+    let shell_requests = shell_requests::ShellRequestStore::initialize(app.handle())
+        .expect("could not initialize Finder request storage");
+    app.manage(shell_requests.clone());
+    #[cfg(target_os = "macos")]
+    macos_services::register(app.handle().clone(), shell_requests);
 
     app.run(|handle, event| match event {
         #[cfg(target_os = "macos")]

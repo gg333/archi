@@ -17,6 +17,7 @@ export interface ArchiveDocument {
   name: string;
   engineVersion: string;
   entryCount: number;
+  archiveBytes: number | null;
   totalBytes: number;
   encrypted: boolean;
   skippedLinks: number;
@@ -72,6 +73,8 @@ export interface Settings {
   defaultCompression: CompressionLevel;
   zipCompression: CompressionLevel;
   sevenZipCompression: CompressionLevel;
+  finderOpen: "browse" | "extract" | "ask";
+  closeAfterExtract: boolean;
   extractionDestination: ExtractionDestination;
   customDestination: string | null;
   revealOnCompletion: boolean;

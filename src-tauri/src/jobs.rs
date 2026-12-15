@@ -253,12 +253,11 @@ impl JobControl {
         mut monitor: impl FnMut() -> Result<(), ArchiveError>,
     ) -> Result<ExitStatus, ArchiveError> {
         loop {
-            self.read_progress(stdout, stderr)?;
             let mut slot = self.child.lock().map_err(lock_error)?;
             let child = slot.as_mut().ok_or_else(|| {
                 ArchiveError::new("internal_error", "Archive worker was not started")
             })?;
-            if let Err(error) = monitor() {
+            if let Err(error) = self.read_progress(stdout, stderr).and_then(|_| monitor()) {
                 let _ = child.kill();
                 let _ = child.wait();
                 slot.take();
@@ -282,8 +281,20 @@ impl JobControl {
 
     fn read_progress(&self, stdout: &mut File, stderr: &mut File) -> Result<(), ArchiveError> {
         let mut bytes = Vec::new();
-        stdout.read_to_end(&mut bytes).map_err(log_error)?;
-        stderr.read_to_end(&mut bytes).map_err(log_error)?;
+        if self.progress.lock().map_err(lock_error)?.quiet {
+            if stdout.metadata().map_err(log_error)?.len() > archive::MAX_LIST_BYTES {
+                return Err(archive::listing_limit());
+            }
+            return Ok(());
+        }
+        stdout
+            .take(64 * 1024)
+            .read_to_end(&mut bytes)
+            .map_err(log_error)?;
+        stderr
+            .take(64 * 1024)
+            .read_to_end(&mut bytes)
+            .map_err(log_error)?;
         if bytes.is_empty() {
             return Ok(());
         }
@@ -522,16 +533,20 @@ pub(crate) fn run_inspect(
     archive_path: &Path,
     password: Option<&str>,
 ) -> Result<ArchiveListing, ArchiveError> {
-    let (status, stdout, stderr) = run_captured(
+    let (status, mut stdout, stderr) = run_captured(
         control,
         true,
         || Ok(()),
         |stdout, stderr| archive::spawn_list(binary, archive_path, password, stdout, stderr),
     )?;
     if !status.success() {
-        return Err(archive::engine_failure(&status, &stdout, &stderr));
+        return Err(archive::engine_failure(
+            &status,
+            &read_log(&mut stdout)?,
+            &stderr,
+        ));
     }
-    let entries = archive::parse_list(&stdout, archive_path)?;
+    let entries = archive::parse_list(&mut stdout, archive_path)?;
     if archive::may_hold_tar(archive_path, &entries) {
         let mut decoder = None;
         let listed = run_captured(
@@ -546,8 +561,8 @@ pub(crate) fn run_inspect(
             },
         );
         match (listed, decoder) {
-            (Ok((status, stdout, _)), Some(decoder)) => {
-                if let Some(entries) = decoder.finish(status.success(), &stdout)? {
+            (Ok((status, mut stdout, _)), Some(decoder)) => {
+                if let Some(entries) = decoder.finish(status.success(), &mut stdout)? {
                     return Ok(ArchiveListing {
                         entries,
                         layout: ArchiveLayout::CompressedTar,
@@ -574,7 +589,8 @@ fn run_worker(
     monitor: impl FnMut() -> Result<(), ArchiveError>,
     spawn: impl FnOnce(Stdio, Stdio) -> Result<Child, ArchiveError>,
 ) -> Result<JobOutcome, ArchiveError> {
-    let (status, stdout, stderr) = run_captured(control, false, monitor, spawn)?;
+    let (status, mut stdout, stderr) = run_captured(control, false, monitor, spawn)?;
+    let stdout = read_log(&mut stdout)?;
     if status.success() {
         control.complete_output(&stdout, &stderr)
     } else {
@@ -588,7 +604,7 @@ fn run_captured(
     quiet: bool,
     monitor: impl FnMut() -> Result<(), ArchiveError>,
     spawn: impl FnOnce(Stdio, Stdio) -> Result<Child, ArchiveError>,
-) -> Result<(ExitStatus, String, String), ArchiveError> {
+) -> Result<(ExitStatus, File, String), ArchiveError> {
     control.prepare_stage();
     if quiet {
         control.progress.lock().map_err(lock_error)?.quiet = true;
@@ -604,7 +620,7 @@ fn run_captured(
     )?;
     control.install(child)?;
     let status = control.wait(stdout.as_file_mut(), stderr.as_file_mut(), monitor)?;
-    let stdout = read_log(stdout.as_file_mut())?;
+    let stdout = stdout.into_file();
     let stderr = read_log(stderr.as_file_mut())?;
     if control.cancelled() {
         Err(cancelled_error())
@@ -616,7 +632,9 @@ fn run_captured(
 fn read_log(file: &mut File) -> Result<String, ArchiveError> {
     file.seek(SeekFrom::Start(0)).map_err(log_error)?;
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).map_err(log_error)?;
+    file.take(archive::MAX_LOG_BYTES)
+        .read_to_end(&mut bytes)
+        .map_err(log_error)?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 

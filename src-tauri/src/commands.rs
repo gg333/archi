@@ -55,6 +55,7 @@ pub(crate) async fn open_archive(
         let password = password.map(Zeroizing::new);
         let archive_path = PathBuf::from(&path);
         let engine = data.engine_path();
+        let version = crate::browser::fingerprint(&archive_path)?;
         let entries = jobs::run_inspect(
             &control,
             engine,
@@ -62,7 +63,8 @@ pub(crate) async fn open_archive(
             password.as_ref().map(|value| value.as_str()),
         )?
         .entries;
-        let mut document = archives.install(path, data.engine_version().to_string(), entries)?;
+        let mut document =
+            archives.install_version(path, data.engine_version().to_string(), entries, version)?;
         document.comment = archive::read_zip_comment(&archive_path).ok().flatten();
         let _ = data.record_recent(&archive_path);
         Ok(document)
@@ -253,9 +255,8 @@ pub(crate) async fn create_archive(
     volume_size: Option<u64>,
     password: Option<String>,
     password_confirmation: Option<String>,
-    replace_existing: bool,
+    approved: Vec<safe_paths::OutputFile>,
     open_result: bool,
-    replace_volumes: bool,
 ) -> Result<ArchiveDocument, ArchiveError> {
     let jobs = jobs.inner().clone();
     let archives = archives.inner().clone();
@@ -269,25 +270,11 @@ pub(crate) async fn create_archive(
             let output_path = PathBuf::from(&output);
             format.validate_output(&output_path)?;
             archive::validate_volume_size(volume_size)?;
-            // Found before compressing anything, so the user can decide up front.
-            if volume_size.is_some() && !replace_volumes {
-                let existing = safe_paths::existing_volumes(&output_path)?;
-                if let Some(first) = existing.first() {
-                    return Err(ArchiveError::new(
-                        "volumes_exist",
-                        format!(
-                            "A split archive with this name is already in the folder: {} {}, starting with {}.",
-                            existing.len(),
-                            if existing.len() == 1 { "file" } else { "files" },
-                            first.file_name().unwrap_or_default().to_string_lossy()
-                        ),
-                    ));
-                }
-            }
+            safe_paths::check_output(&output_path, volume_size.is_some(), &approved)?;
             let plan = archive::prepare_creation_with(
                 &inputs.into_iter().map(PathBuf::from).collect::<Vec<_>>(),
                 &output_path,
-                replace_existing,
+                !approved.is_empty(),
             )?;
             format.validate_creation_options(&plan, volume_size, password)?;
             control.set_total_bytes(plan.total_bytes);
@@ -351,17 +338,17 @@ pub(crate) async fn create_archive(
             archive::test_archive(engine, &first_volume, password)?;
             let entries = jobs::run_inspect(&control, engine, &first_volume, password)?.entries;
             safe_paths::validate_archive_entries(&entries)?;
-            let installed = safe_paths::install_created_archives(
-                &generated,
-                &temporary,
-                &output_path,
-                replace_existing,
-                replace_volumes,
-            )?;
+            let installed =
+                safe_paths::install_approved(&generated, &temporary, &output_path, &approved)?;
             let installed_path = installed[0].to_string_lossy().into_owned();
             // A quick compress from Finder must not replace the archive being browsed.
             let mut document = if open_result {
-                archives.install(installed_path, data.engine_version().to_string(), entries)?
+                archives.install_version(
+                    installed_path,
+                    data.engine_version().to_string(),
+                    entries,
+                    crate::browser::fingerprint(&installed[0])?,
+                )?
             } else {
                 ArchiveStore::describe(&installed_path, data.engine_version(), &entries)
             };
@@ -400,6 +387,9 @@ pub(crate) async fn add_to_archive(
         let password = password.as_ref().map(|value| value.as_str());
         let archive_path = PathBuf::from(&path);
         let format = require_writable_format(&archive_path)?;
+        if archives.changed(&path)? {
+            return Err(safe_paths::archive_changed());
+        }
         let original_entries = archive::list_archive(data.engine_path(), &archive_path, password)?;
         safe_paths::validate_archive_entries(&original_entries)?;
         let plan = archive::prepare_addition(
@@ -409,7 +399,7 @@ pub(crate) async fn add_to_archive(
         )?;
         check_addition(&plan, &original_entries, replace_existing)?;
         control.set_total_bytes(plan.total_bytes);
-        let rewrite = safe_paths::ArchiveRewrite::create(&archive_path)?;
+        let rewrite = archives.rewrite(&archive_path)?;
         let candidate = (|| {
             jobs::run_create(
                 &control,
@@ -471,12 +461,15 @@ pub(crate) async fn delete_archive_entries(
         let password = password.as_ref().map(|value| value.as_str());
         let archive_path = PathBuf::from(&path);
         require_writable_format(&archive_path)?;
+        if archives.changed(&path)? {
+            return Err(safe_paths::archive_changed());
+        }
         let original = archive::list_archive(data.engine_path(), &archive_path, password)?;
         safe_paths::validate_archive_entries(&original)?;
         let selected = modification_selection(&entries, &original)?;
         control.set_total_bytes(selected_total(&selected, &original));
         let plan = archive::prepare_deletion(&selected)?;
-        let rewrite = safe_paths::ArchiveRewrite::create(&archive_path)?;
+        let rewrite = archives.rewrite(&archive_path)?;
         let candidate = (|| {
             jobs::run_delete(
                 &control,
@@ -517,11 +510,14 @@ pub(crate) async fn rename_archive_entry(
         let password = password.as_ref().map(|value| value.as_str());
         let archive_path = PathBuf::from(&path);
         require_writable_format(&archive_path)?;
+        if archives.changed(&path)? {
+            return Err(safe_paths::archive_changed());
+        }
         let original = archive::list_archive(data.engine_path(), &archive_path, password)?;
         safe_paths::validate_archive_entries(&original)?;
         let (plan, expected) = rename_plan(&original, &entry, &new_name)?;
         control.set_total_bytes(selected_total(std::slice::from_ref(&entry), &original));
-        let rewrite = safe_paths::ArchiveRewrite::create(&archive_path)?;
+        let rewrite = archives.rewrite(&archive_path)?;
         let candidate = (|| {
             jobs::run_rename(
                 &control,
@@ -572,7 +568,7 @@ pub(crate) async fn set_archive_comment(
                 "Comments can only be edited in single-volume ZIP archives",
             ));
         }
-        let rewrite = safe_paths::ArchiveRewrite::create(&archive_path)?;
+        let rewrite = archives.rewrite(&archive_path)?;
         let candidate = (|| {
             archive::set_zip_comment(rewrite.path(), &comment)?;
             archive::test_archive(data.engine_path(), rewrite.path(), password)?;
@@ -802,6 +798,19 @@ pub(crate) fn set_recent_menu(
 }
 
 #[tauri::command]
+pub(crate) fn close_after_extraction(
+    window: tauri::WebviewWindow,
+    requests: tauri::State<'_, ShellRequestStore>,
+) -> Result<(), ArchiveError> {
+    if requests.idle() {
+        window
+            .close()
+            .map_err(|error| ArchiveError::new("window_error", error.to_string()))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub(crate) fn take_shell_requests(
     requests: tauri::State<'_, ShellRequestStore>,
 ) -> Result<Vec<ShellRequest>, ArchiveError> {
@@ -821,7 +830,32 @@ pub(crate) fn shell_integration_status(
 }
 
 #[tauri::command]
+pub(crate) fn output_files(
+    output: String,
+    split: bool,
+) -> Result<Vec<safe_paths::OutputFile>, ArchiveError> {
+    safe_paths::output_files(Path::new(&output), split)
+}
+
+#[tauri::command]
 pub(crate) fn default_zip_output(inputs: Vec<String>) -> Result<String, ArchiveError> {
+    suggest_output(inputs, "zip".into())
+}
+
+#[tauri::command]
+pub(crate) fn suggest_output(
+    inputs: Vec<String>,
+    extension: String,
+) -> Result<String, ArchiveError> {
+    if !matches!(
+        extension.as_str(),
+        "zip" | "7z" | "tar.gz" | "tar.xz" | "tar.zst" | "gz" | "xz" | "zst"
+    ) {
+        return Err(ArchiveError::new(
+            "invalid_format",
+            "Choose a supported archive format",
+        ));
+    }
     let inputs = inputs.into_iter().map(PathBuf::from).collect::<Vec<_>>();
     let first = inputs
         .first()
@@ -840,39 +874,23 @@ pub(crate) fn default_zip_output(inputs: Vec<String>) -> Result<String, ArchiveE
         .ok_or_else(|| ArchiveError::new("invalid_source", "Compression input has no folder"))?
         .canonicalize()
         .map_err(|error| ArchiveError::new("invalid_source", error.to_string()))?;
-    if inputs.iter().any(|path| {
-        path.parent()
-            .and_then(|value| value.canonicalize().ok())
-            .is_none_or(|value| value != parent)
-    }) {
-        return Err(ArchiveError::new(
-            "invalid_source",
-            "Finder selections must come from the same folder",
-        ));
-    }
-    let base = if inputs.len() == 1 {
-        let name = first
-            .file_name()
-            .ok_or_else(|| ArchiveError::new("invalid_source", "Input has no name"))?
-            .to_string_lossy();
-        if first
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
-        {
-            format!(
-                "{} (archive).zip",
-                first
-                    .file_stem()
-                    .ok_or_else(|| ArchiveError::new("invalid_source", "Input has no name"))?
-                    .to_string_lossy()
-            )
+    let same_folder = inputs.iter().all(|path| path.parent() == first.parent());
+    let stem = if inputs.len() == 1 {
+        if first.is_dir() {
+            first.file_name()
         } else {
-            format!("{name}.zip")
+            first.file_stem()
         }
+    } else if same_folder {
+        parent.file_name()
     } else {
-        "Archive.zip".to_string()
+        None
     };
-    let output = unique_output(&parent, &base)?;
+    let stem = stem
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.starts_with('.') && !s.is_empty())
+        .unwrap_or("Archive");
+    let output = unique_output(&parent, stem, &extension)?;
     Ok(output.to_string_lossy().into_owned())
 }
 
@@ -918,21 +936,20 @@ fn enclosing_destination(
     Ok(folder)
 }
 
-fn unique_output(parent: &Path, base: &str) -> Result<PathBuf, ArchiveError> {
-    let candidate = parent.join(base);
+fn unique_output(parent: &Path, stem: &str, extension: &str) -> Result<PathBuf, ArchiveError> {
+    let candidate = parent.join(format!("{stem}.{extension}"));
     if !candidate.exists() {
         return Ok(candidate);
     }
-    let stem = base.strip_suffix(".zip").unwrap_or(base);
     for number in 2..=10_000 {
-        let candidate = parent.join(format!("{stem} ({number}).zip"));
+        let candidate = parent.join(format!("{stem} ({number}).{extension}"));
         if !candidate.exists() {
             return Ok(candidate);
         }
     }
     Err(ArchiveError::new(
         "output_exists",
-        "Could not find an available ZIP filename",
+        "Could not find an available archive filename",
     ))
 }
 
@@ -951,7 +968,9 @@ fn install_modified_document(
     path: String,
     entries: Vec<ArchiveEntry>,
 ) -> Result<ArchiveDocument, ArchiveError> {
-    let mut document = archives.install(path, data.engine_version().to_string(), entries)?;
+    let version = crate::browser::fingerprint(Path::new(&path))?;
+    let mut document =
+        archives.install_version(path, data.engine_version().to_string(), entries, version)?;
     document.comment = archive::read_zip_comment(Path::new(&document.path))
         .ok()
         .flatten();
@@ -2085,6 +2104,26 @@ mod tests {
         ];
         let canonical = root.path().canonicalize().unwrap();
         assert_eq!(
+            default_zip_output(vec![inputs[0].clone()]).unwrap(),
+            canonical.join("one.zip").to_string_lossy()
+        );
+        let subdir = canonical.join("Project.2026");
+        fs::create_dir(&subdir).unwrap();
+        assert_eq!(
+            suggest_output(vec![subdir.to_string_lossy().into_owned()], "tar.gz".into()).unwrap(),
+            canonical.join("Project.2026.tar.gz").to_string_lossy()
+        );
+        fs::write(subdir.join("x"), "x").unwrap();
+        fs::write(subdir.join("y"), "y").unwrap();
+        assert_eq!(
+            default_zip_output(vec![
+                subdir.join("x").to_string_lossy().into_owned(),
+                subdir.join("y").to_string_lossy().into_owned()
+            ])
+            .unwrap(),
+            subdir.join("Project.2026.zip").to_string_lossy()
+        );
+        assert_eq!(
             default_zip_output(inputs.clone()).unwrap(),
             canonical.join("Archive.zip").to_string_lossy()
         );
@@ -2098,7 +2137,7 @@ mod tests {
         std::fs::write(&archive, "archive").unwrap();
         assert_eq!(
             default_zip_output(vec![archive.to_string_lossy().into_owned()]).unwrap(),
-            canonical.join("existing (archive).zip").to_string_lossy()
+            canonical.join("existing (2).zip").to_string_lossy()
         );
     }
 }

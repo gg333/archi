@@ -55,30 +55,30 @@ export function prepareArchiveEntry(path: string, entry: string, password?: stri
   return invoke("prepare_archive_entry", { path, entry, password });
 }
 
-export function createArchive(
-  inputs: string[],
-  output: string,
-  format: ArchiveFormat,
-  compression: CompressionLevel,
-  password?: string,
-  passwordConfirmation?: string,
-  volumeSize?: number,
-  replaceExisting = false,
-  openResult = true,
-  replaceVolumes = false,
-): Promise<ArchiveDocument> {
-  return invoke("create_archive", {
-    inputs,
-    output,
-    format,
-    compression,
-    volumeSize,
-    password,
-    passwordConfirmation,
-    replaceExisting,
-    openResult,
-    replaceVolumes,
-  });
+export interface OutputFile { path: string; version: string }
+
+export interface Creation {
+  inputs: string[];
+  output: string;
+  format: ArchiveFormat;
+  compression: CompressionLevel;
+  password?: string;
+  passwordConfirmation?: string;
+  volumeSize?: number;
+  approved: OutputFile[];
+  openResult: boolean;
+}
+
+export function outputFiles(output: string, split: boolean): Promise<OutputFile[]> {
+  return invoke("output_files", { output, split });
+}
+
+export function suggestOutput(inputs: string[], extension: string): Promise<string> {
+  return invoke("suggest_output", { inputs, extension });
+}
+
+export function createArchive(options: Creation): Promise<ArchiveDocument> {
+  return invoke("create_archive", { ...options });
 }
 
 export function addToArchive(
@@ -217,6 +217,10 @@ export function setMenuEnabled(items: Record<string, boolean>): Promise<void> {
 
 export function setRecentMenu(paths: string[]): Promise<void> {
   return invoke("set_recent_menu", { paths });
+}
+
+export function closeAfterExtraction(): Promise<void> {
+  return invoke("close_after_extraction");
 }
 
 export function takeShellRequests(): Promise<ShellRequest[]> {

@@ -6,7 +6,6 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::SystemTime,
 };
 
 const MAX_PAGE_SIZE: usize = 500;
@@ -20,11 +19,7 @@ struct OpenArchive {
     fingerprint: Fingerprint,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Fingerprint {
-    len: u64,
-    modified: Option<SystemTime>,
-}
+use crate::safe_paths::{self, RewriteFingerprint as Fingerprint};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +29,7 @@ pub(crate) struct ArchiveDocument {
     pub engine_version: String,
     pub entry_count: usize,
     pub total_bytes: u64,
+    pub archive_bytes: Option<u64>,
     pub encrypted: bool,
     pub skipped_links: usize,
     pub comment: Option<String>,
@@ -73,15 +69,38 @@ pub(crate) struct ArchiveFolder {
 }
 
 impl ArchiveStore {
+    #[cfg(test)]
     pub(crate) fn install(
         &self,
         path: String,
         engine_version: String,
         entries: Vec<ArchiveEntry>,
     ) -> Result<ArchiveDocument, ArchiveError> {
+        let version = fingerprint(Path::new(&path))?;
+        self.install_version(path, engine_version, entries, version)
+    }
+
+    pub(crate) fn rewrite(&self, path: &Path) -> Result<safe_paths::ArchiveRewrite, ArchiveError> {
+        let version = {
+            let guard = self.0.lock().map_err(lock_error)?;
+            current(&guard, &path.to_string_lossy())?.fingerprint
+        };
+        safe_paths::ArchiveRewrite::from_version(path, version)
+    }
+
+    pub(crate) fn install_version(
+        &self,
+        path: String,
+        engine_version: String,
+        entries: Vec<ArchiveEntry>,
+        expected: Fingerprint,
+    ) -> Result<ArchiveDocument, ArchiveError> {
         reject_duplicate_paths(&entries)?;
         let path_buf = PathBuf::from(&path);
         let fingerprint = fingerprint(&path_buf)?;
+        if fingerprint != expected {
+            return Err(safe_paths::archive_changed());
+        }
         let name = path_buf
             .file_name()
             .map(|value| value.to_string_lossy().into_owned())
@@ -232,7 +251,15 @@ fn summary(
         name: name.to_string(),
         engine_version: engine_version.to_string(),
         entry_count: entries.len(),
-        total_bytes: entries.iter().filter_map(|entry| entry.size).sum(),
+        total_bytes: entries
+            .iter()
+            .filter_map(|entry| entry.size)
+            .fold(0, u64::saturating_add),
+        archive_bytes: if path.ends_with(".001") {
+            None
+        } else {
+            fs::metadata(path).ok().map(|m| m.len())
+        },
         encrypted: entries.iter().any(|entry| entry.encrypted),
         skipped_links: 0,
         comment: None,
@@ -498,17 +525,14 @@ fn validate_folder(folder: &str) -> Result<(), ArchiveError> {
     }
 }
 
-fn fingerprint(path: &Path) -> Result<Fingerprint, ArchiveError> {
+pub(crate) fn fingerprint(path: &Path) -> Result<Fingerprint, ArchiveError> {
     let metadata = fs::metadata(path).map_err(|error| {
         ArchiveError::new(
             "archive_not_found",
             format!("Could not inspect the open archive: {error}"),
         )
     })?;
-    Ok(Fingerprint {
-        len: metadata.len(),
-        modified: metadata.modified().ok(),
-    })
+    Ok(safe_paths::rewrite_fingerprint(&metadata))
 }
 
 fn lock_error<T>(_: std::sync::PoisonError<T>) -> ArchiveError {
@@ -548,6 +572,7 @@ mod tests {
             engine_version: "7-Zip test".to_string(),
             entry_count: 1,
             total_bytes: 2,
+            archive_bytes: Some(123),
             encrypted: false,
             skipped_links: 0,
             comment: None,
@@ -577,6 +602,7 @@ mod tests {
                 "engineVersion": "7-Zip test",
                 "entryCount": 1,
                 "totalBytes": 2,
+                "archiveBytes": 123,
                 "encrypted": false,
                 "skippedLinks": 0,
                 "comment": null,
@@ -745,6 +771,38 @@ mod tests {
             filtered.file_types,
             ["__file__", "__folder__", "png", "txt"]
         );
+    }
+
+    #[test]
+    fn rejects_replacement_even_with_same_size_and_modification_time() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("sample.zip");
+        fs::write(&path, "one").unwrap();
+        let version = fingerprint(&path).unwrap();
+        let store = ArchiveStore::default();
+        store.install_for_test(path.clone(), vec![]);
+        let replacement = root.path().join("replacement.zip");
+        fs::write(&replacement, "two").unwrap();
+        let modified = fs::metadata(&path).unwrap().modified().unwrap();
+        fs::File::open(&replacement)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        fs::rename(replacement, &path).unwrap();
+        assert_eq!(store.rewrite(&path).err().unwrap().code, "archive_changed");
+        assert_eq!(
+            store
+                .install_version(
+                    path.to_string_lossy().into_owned(),
+                    "test".into(),
+                    vec![],
+                    version
+                )
+                .unwrap_err()
+                .code,
+            "archive_changed"
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"two");
     }
 
     #[test]

@@ -3,7 +3,7 @@ use std::{
     ffi::OsString,
     fmt,
     fs::{self, File, OpenOptions},
-    io::{Read, Seek, SeekFrom, Write},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio},
     thread,
@@ -283,8 +283,23 @@ pub fn list_archive(
     password: Option<&str>,
 ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
     require_file(archive)?;
-    let output = run(binary, &list_args(archive), password, None)?;
-    parse_list(&String::from_utf8_lossy(&output.stdout), archive)
+    let (mut stdout, mut stderr) = capture_files()?;
+    let mut child = spawn_list(
+        binary,
+        archive,
+        password,
+        redirect(&stdout)?,
+        redirect(&stderr)?,
+    )?;
+    let status = child.wait().map_err(capture_error)?;
+    if !status.success() {
+        return Err(classify_failure(&captured_output(
+            status,
+            &mut stdout,
+            &mut stderr,
+        )?));
+    }
+    parse_list(&mut stdout, archive)
 }
 
 fn list_args(archive: &Path) -> Vec<OsString> {
@@ -309,8 +324,11 @@ pub(crate) fn spawn_list(
     spawn_command(binary, &list_args(archive), password, None, stdout, stderr)
 }
 
-pub(crate) fn parse_list(stdout: &str, archive: &Path) -> Result<Vec<ArchiveEntry>, ArchiveError> {
-    parse_slt(stdout, fallback_entry_name(archive).as_deref())
+pub(crate) fn parse_list(
+    stdout: &mut File,
+    archive: &Path,
+) -> Result<Vec<ArchiveEntry>, ArchiveError> {
+    parse_file(stdout, fallback_entry_name(archive).as_deref())
 }
 
 /// True when a listing is one compressed stream whose name says it should hold a TAR.
@@ -319,7 +337,7 @@ pub(crate) fn may_hold_tar(archive: &Path, entries: &[ArchiveEntry]) -> bool {
 }
 
 /// The decompressing half of a tarball listing; the caller owns the listing process.
-pub(crate) struct TarDecoder(Child);
+pub(crate) struct TarDecoder(Child, File);
 
 impl TarDecoder {
     pub(crate) fn abandon(mut self) {
@@ -329,16 +347,16 @@ impl TarDecoder {
 
     /// Returns `None` when the compressed stream does not hold a TAR archive.
     pub(crate) fn finish(
-        self,
+        mut self,
         listed: bool,
-        stdout: &str,
+        stdout: &mut File,
     ) -> Result<Option<Vec<ArchiveEntry>>, ArchiveError> {
-        let decoded = self.0.wait_with_output().map_err(|error| {
-            ArchiveError::new(
-                "engine_unavailable",
-                format!("Failed to wait for 7-Zip: {error}"),
-            )
-        })?;
+        let status = self.0.wait().map_err(capture_error)?;
+        let decoded = Output {
+            status,
+            stdout: Vec::new(),
+            stderr: diagnostic_bytes(&mut self.1)?,
+        };
         let stream_damaged =
             !decoded.status.success() && classify_failure(&decoded).code == "damaged_archive";
         if stream_damaged || (listed && !decoded.status.success()) {
@@ -348,7 +366,7 @@ impl TarDecoder {
             return Ok(None);
         }
         // A stream that is not a TAR can still "list" successfully with nothing in it.
-        let entries = parse_slt(stdout, None)?;
+        let entries = parse_file(stdout, None)?;
         Ok((!entries.is_empty()).then_some(entries))
     }
 }
@@ -359,7 +377,8 @@ pub(crate) fn spawn_tar_list(
     stdout: Stdio,
     stderr: Stdio,
 ) -> Result<(Child, TarDecoder), ArchiveError> {
-    let (mut decoder, stream) = spawn_tar_decoder(binary, archive, Stdio::piped())?;
+    let errors = tempfile::tempfile().map_err(capture_error)?;
+    let (mut decoder, stream) = spawn_tar_decoder(binary, archive, redirect(&errors)?)?;
     let lister = Command::new(binary)
         .args(["l", "-si", "-ttar", "-slt", "-ba", "-sccUTF-8"])
         .env("LC_ALL", "C")
@@ -368,7 +387,7 @@ pub(crate) fn spawn_tar_list(
         .stderr(stderr)
         .spawn();
     match lister {
-        Ok(lister) => Ok((lister, TarDecoder(decoder))),
+        Ok(lister) => Ok((lister, TarDecoder(decoder, errors))),
         Err(error) => {
             let _ = decoder.kill();
             let _ = decoder.wait();
@@ -449,12 +468,10 @@ fn list_compressed_tar(
     binary: &Path,
     archive: &Path,
 ) -> Result<Option<Vec<ArchiveEntry>>, ArchiveError> {
-    let (lister, decoder) = spawn_tar_list(binary, archive, Stdio::piped(), Stdio::piped())?;
-    match lister.wait_with_output() {
-        Ok(listed) => decoder.finish(
-            listed.status.success(),
-            &String::from_utf8_lossy(&listed.stdout),
-        ),
+    let mut stdout = tempfile::tempfile().map_err(capture_error)?;
+    let (mut lister, decoder) = spawn_tar_list(binary, archive, redirect(&stdout)?, Stdio::null())?;
+    match lister.wait() {
+        Ok(status) => decoder.finish(status.success(), &mut stdout),
         Err(error) => {
             decoder.abandon();
             Err(ArchiveError::new(
@@ -509,7 +526,7 @@ pub fn prepare_creation(inputs: &[PathBuf], output: &Path) -> Result<CreationPla
 }
 
 /// `replace_existing` allows an existing regular file at `output`, for callers whose
-/// user already confirmed the replacement (the system save panel asks before returning).
+/// user confirmed replacement of this version of the output file.
 pub(crate) fn prepare_creation_with(
     inputs: &[PathBuf],
     output: &Path,
@@ -1661,28 +1678,76 @@ fn ensure_same_filesystem(_paths: &[PathBuf]) -> Result<(), ArchiveError> {
     Ok(())
 }
 
+pub(crate) const MAX_LIST_BYTES: u64 = 128 * 1024 * 1024;
+pub(crate) const MAX_LOG_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_RECORD_BYTES: u64 = 1024 * 1024;
+
+pub(crate) fn listing_limit() -> ArchiveError {
+    ArchiveError::new(
+        "listing_limit",
+        "This archive's file listing is too large to process safely. Try a smaller archive.",
+    )
+}
+
+fn capture_error(error: std::io::Error) -> ArchiveError {
+    ArchiveError::new(
+        "engine_unavailable",
+        format!("Could not capture archive engine output: {error}"),
+    )
+}
+
+fn capture_files() -> Result<(File, File), ArchiveError> {
+    Ok((
+        tempfile::tempfile().map_err(capture_error)?,
+        tempfile::tempfile().map_err(capture_error)?,
+    ))
+}
+
+fn redirect(file: &File) -> Result<Stdio, ArchiveError> {
+    Ok(Stdio::from(file.try_clone().map_err(capture_error)?))
+}
+
+fn diagnostic_bytes(file: &mut File) -> Result<Vec<u8>, ArchiveError> {
+    file.rewind().map_err(capture_error)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_LOG_BYTES)
+        .read_to_end(&mut bytes)
+        .map_err(capture_error)?;
+    Ok(bytes)
+}
+
+fn captured_output(
+    status: ExitStatus,
+    stdout: &mut File,
+    stderr: &mut File,
+) -> Result<Output, ArchiveError> {
+    Ok(Output {
+        status,
+        stdout: diagnostic_bytes(stdout)?,
+        stderr: diagnostic_bytes(stderr)?,
+    })
+}
+
 fn run(
     binary: &Path,
     args: &[OsString],
     password: Option<&str>,
     current_directory: Option<&Path>,
 ) -> Result<Output, ArchiveError> {
-    let child = spawn_command(
+    let (mut stdout, mut stderr) = capture_files()?;
+    let mut child = spawn_command(
         binary,
         args,
         password,
         current_directory,
-        Stdio::piped(),
-        Stdio::piped(),
+        redirect(&stdout)?,
+        redirect(&stderr)?,
     )?;
-
-    let output = child.wait_with_output().map_err(|error| {
-        ArchiveError::new(
-            "engine_unavailable",
-            format!("Failed to wait for 7-Zip: {error}"),
-        )
-    })?;
-
+    let output = captured_output(
+        child.wait().map_err(capture_error)?,
+        &mut stdout,
+        &mut stderr,
+    )?;
     if output.status.success() {
         Ok(output)
     } else {
@@ -1825,17 +1890,63 @@ fn write_password(child: &mut Child, password: &str, prompts: usize) -> Result<(
     Ok(())
 }
 
-fn parse_slt(text: &str, fallback_path: Option<&str>) -> Result<Vec<ArchiveEntry>, ArchiveError> {
-    let normalized = text.replace("\r\n", "\n");
-    let blocks = normalized
-        .split("\n\n")
-        .filter(|block| !block.trim().is_empty())
-        .collect::<Vec<_>>();
-    let fallback_path = (blocks.len() == 1).then_some(fallback_path).flatten();
-    let mut entries = blocks
-        .into_iter()
-        .map(|block| parse_slt_entry(block, fallback_path))
-        .collect::<Result<Vec<_>, _>>()?;
+fn parse_file(file: &mut File, fallback: Option<&str>) -> Result<Vec<ArchiveEntry>, ArchiveError> {
+    if file.metadata().map_err(capture_error)?.len() > MAX_LIST_BYTES {
+        return Err(listing_limit());
+    }
+    file.rewind().map_err(capture_error)?;
+    parse_records(BufReader::new(file), fallback)
+}
+
+#[cfg(test)]
+fn parse_slt(text: &str, fallback: Option<&str>) -> Result<Vec<ArchiveEntry>, ArchiveError> {
+    parse_records(text.as_bytes(), fallback)
+}
+
+// Keep only the current technical record in memory. A missing Path can only be
+// inferred for a single compressed stream, so defer the first record until EOF
+// or until a second one arrives.
+fn parse_records(
+    mut reader: impl BufRead,
+    fallback: Option<&str>,
+) -> Result<Vec<ArchiveEntry>, ArchiveError> {
+    let mut entries = Vec::new();
+    let mut block = Vec::new();
+    let mut first: Option<String> = None;
+    loop {
+        let start = block.len();
+        let read = (&mut reader)
+            .take(MAX_RECORD_BYTES + 1 - start as u64)
+            .read_until(b'\n', &mut block)
+            .map_err(capture_error)?;
+        if block.len() as u64 > MAX_RECORD_BYTES {
+            return Err(listing_limit());
+        }
+        if read > 0 && !matches!(&block[start..], b"\n" | b"\r\n") {
+            continue;
+        }
+        let record = String::from_utf8_lossy(&block);
+        if !record.trim().is_empty() {
+            if let Some(initial) = first.take() {
+                entries.push(parse_slt_entry(&initial, None)?);
+            }
+            if entries.is_empty() {
+                first = Some(record.into_owned());
+            } else {
+                if entries.len() >= 1_000_000 {
+                    return Err(listing_limit());
+                }
+                entries.push(parse_slt_entry(&record, None)?);
+            }
+        }
+        block.clear();
+        if read == 0 {
+            break;
+        }
+    }
+    if let Some(initial) = first {
+        entries.push(parse_slt_entry(&initial, fallback)?);
+    }
     // A hard link is listed with no size of its own; show the size of the file it names.
     if entries.iter().any(|entry| entry.hard_link) {
         let sizes = entries
@@ -2150,8 +2261,7 @@ mod tests {
             let volumes = generated_archive_paths(&base, Some(8 * 1024)).unwrap();
             assert!(volumes.len() > 1);
             let installed =
-                crate::safe_paths::install_created_archives(&volumes, &base, &output, false, false)
-                    .unwrap();
+                crate::safe_paths::install_approved(&volumes, &base, &output, &[]).unwrap();
             test_archive(&engine, &installed[0], None).unwrap();
             extract_archive(&engine, &installed[0], &extracted, None).unwrap();
             assert_eq!(
@@ -2180,6 +2290,24 @@ mod tests {
         assert!(engine_version(&bundled_engine().unwrap())
             .unwrap()
             .contains(PINNED_ENGINE_VERSION));
+    }
+
+    #[test]
+    fn streaming_listing_bounds_records_and_total_input() {
+        let oversized = vec![b'x'; MAX_RECORD_BYTES as usize + 1];
+        assert_eq!(
+            parse_records(oversized.as_slice(), None).unwrap_err().code,
+            "listing_limit"
+        );
+        let mut file = tempfile::tempfile().unwrap();
+        file.set_len(MAX_LIST_BYTES + 1).unwrap();
+        assert_eq!(
+            parse_file(&mut file, None).unwrap_err().code,
+            "listing_limit"
+        );
+        let rows = parse_slt("Path = one\r\nSize = 1\r\n\r\nPath = two\r\nSize = 2", None).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].path, "two");
     }
 
     #[test]
