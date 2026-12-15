@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Release notes — Archi 0.6.1</title>
-  <meta name="description" content="Archi 0.6.1 fixes the Ratio column display. The 0.6 series opens compressed tarballs directly, extracts archives that contain links, improves in-place editing and Finder integration, and fixes problems found in a review of 0.5.0.">
+  <title>Archi release notes · 0.7 preview and 0.6.1 download</title>
+  <meta name="description" content="Explore the Archi 0.7 preview, including Finder preferences and one-click extraction. Archi 0.6.1 remains the current Mac download.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#17191d" media="(prefers-color-scheme: dark)">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="canonical" href="https://gg333.github.io/archi/release-notes.html">
-  <link rel="stylesheet" href="assets/styles.css">
+  <link rel="stylesheet" href="assets/styles.css?v=07">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -24,6 +24,7 @@
       <nav class="site-nav" id="site-nav" aria-label="Primary">
         <a href="./index.html#features">Features</a>
         <a href="./formats.html">Formats</a>
+        <a href="./release-notes.html">What’s new</a>
         <a href="./security.html">Security</a>
         <a href="./privacy.html">Privacy</a>
         <a href="https://github.com/gg333/archi">GitHub</a>
@@ -40,14 +41,25 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
           Back to the Archi site
         </a>
-        <h1>Archi 0.6.1 release notes</h1>
-        <p class="doc-meta"><strong>Release status:</strong> Signed and notarized macOS build. The manual release checklist is only partly complete for this build.</p>
+        <h1>Archi release notes</h1>
+        <p class="doc-meta"><a href="#stable">Current download · 0.6.1</a> &nbsp; / &nbsp; <a href="#preview">In testing · 0.7.0</a></p>
       </header>
 
       <article class="doc-body">
-        <p>
-          Archi 0.6.1 is Archi 0.6.0 with one display fix. The 0.6 series opens compressed tarballs directly, extracts archives that contain links, edits archives in place more naturally, and fixes a set of problems found in a full review of 0.5.0.
-        </p>
+        <h2 id="preview">Archi 0.7.0 preview</h2>
+        <p>Version 0.7.0 is in testing. The Download button links to the <a href="#stable">0.6.1 release</a>.</p>
+        <ul>
+          <li><strong>Finder.</strong> Choose whether opening an archive browses it, extracts it or asks you each time. Finder requests wait for startup and active jobs to finish.</li>
+          <li><strong>Extraction.</strong> Click Extract for the selection or the entire archive. Use the arrow for another destination. Open Folder takes you to the resulting files.</li>
+          <li><strong>Creation.</strong> Start with a suggested name and location. Compression and split sizes move into Advanced options. Cancelling clears the draft and its password.</li>
+          <li><strong>Browsing.</strong> More contains Test Archive and optional compression columns. The status bar shows counts and sizes. Changing views clears stale selections.</li>
+          <li><strong>File changes.</strong> Archi checks for edits on disk before rewriting an archive and rechecks approved replacements before saving. If extraction stops partway through installation, check the reported destination for completed files before retrying.</li>
+          <li><strong>Large archives.</strong> Archi reads listing records individually and limits the metadata it processes. These limits are separate from the expanded file size limit.</li>
+        </ul>
+        <p><a href="./index.html#preview">See the interface preview</a></p>
+        <h2 id="stable">Archi 0.6.1 · Current download</h2>
+        <p>The universal Mac installer is signed with a Developer ID and notarized by Apple. See the verification details below for the checks completed on this release.</p>
+        <p><a class="button button-primary" href="https://github.com/gg333/archi/releases/download/v0.6.1/Archi_0.6.1_universal.dmg" data-download-link>Download Archi 0.6.1</a></p>
 
         <h2>Fixed in 0.6.1</h2>
         <ul>

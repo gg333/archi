@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#17191d" media="(prefers-color-scheme: dark)">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="canonical" href="https://gg333.github.io/archi/security.html">
-  <link rel="stylesheet" href="assets/styles.css">
+  <link rel="stylesheet" href="assets/styles.css?v=07">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -64,7 +64,7 @@
           archive metadata, loaded a page at a time, and progress; Rust owns process
           execution, filesystem traversal, validation, and installation. The main
           window has a
-          <a href="https://github.com/gg333/archi/blob/main/src-tauri/capabilities/default.json">narrow Tauri permission set</a>.
+          <a href="https://github.com/gg333/archi/blob/v0.6.1/src-tauri/capabilities/default.json">narrow Tauri permission set</a>.
         </p>
         <p>
           Archi trusts the installed application, macOS, the current user account,
@@ -95,7 +95,7 @@
           requires explicit approval. A compressed tarball is listed by piping the
           decompressed stream into a second engine process, without an intermediate
           file, and listing can be cancelled.
-          <a href="https://github.com/gg333/archi/blob/main/src-tauri/src/safe_paths.rs">Validation rules</a>.
+          <a href="https://github.com/gg333/archi/blob/v0.6.1/src-tauri/src/safe_paths.rs">Validation rules</a>.
         </p>
 
         <h2>Links</h2>
@@ -106,7 +106,7 @@
           archive is written by Archi itself as a separate copy of that file; one
           that names anything else is skipped. The staged output is still checked
           independently, so a link created despite this fails the extraction.
-          <a href="https://github.com/gg333/archi/blob/main/src-tauri/src/commands.rs">Link handling</a>.
+          <a href="https://github.com/gg333/archi/blob/v0.6.1/src-tauri/src/commands.rs">Link handling</a>.
         </p>
 
         <h2>Private staged extraction and actual-output limits</h2>
@@ -118,8 +118,8 @@
           after the engine exits. The completed tree is then inspected directly;
           symbolic links, hard links, special files, unsafe paths, excessive depth,
           excessive entry count, and normalized collisions are rejected.
-          <a href="https://github.com/gg333/archi/blob/main/src-tauri/src/jobs.rs">Extraction monitor</a>
-          and <a href="https://github.com/gg333/archi/blob/main/src-tauri/tests/security.rs">security tests</a>.
+          <a href="https://github.com/gg333/archi/blob/v0.6.1/src-tauri/src/jobs.rs">Extraction monitor</a>
+          and <a href="https://github.com/gg333/archi/blob/v0.6.1/src-tauri/tests/security.rs">security tests</a>.
         </p>
         <p>
           Staging is placed on the volume that will receive the result. When that
@@ -135,7 +135,7 @@
           with a rename that refuses to replace an existing file; replacement keeps a
           backup and restores it if installation fails. When a move is not possible
           the file is copied beside its destination first.
-          <a href="https://github.com/gg333/archi/blob/main/src-tauri/src/safe_paths.rs">Destination installation source</a>.
+          <a href="https://github.com/gg333/archi/blob/v0.6.1/src-tauri/src/safe_paths.rs">Destination installation source</a>.
         </p>
         <p>
           exFAT and FAT volumes offer no rename that refuses to replace. There Archi
@@ -148,7 +148,7 @@
           result, and reports a recoverable copy if commit fails. Replacing an
           existing file inside an archive, an existing output file, or an existing
           split-volume set each requires confirmation.
-          <a href="https://github.com/gg333/archi/blob/main/src-tauri/src/safe_paths.rs">Archive rewrite source</a>.
+          <a href="https://github.com/gg333/archi/blob/v0.6.1/src-tauri/src/safe_paths.rs">Archive rewrite source</a>.
         </p>
 
         <h2>Passwords</h2>
@@ -157,7 +157,7 @@
           arguments. The password for the archive you have open is kept in memory
           until you close it, so you are not asked again; it is never written to
           disk.
-          <a href="https://github.com/gg333/archi/blob/main/src-tauri/src/archive.rs">Password transport</a>.
+          <a href="https://github.com/gg333/archi/blob/v0.6.1/src-tauri/src/archive.rs">Password transport</a>.
         </p>
 
         <h2>macOS quarantine</h2>
@@ -168,7 +168,7 @@
           reports that extended attributes are unsupported, propagation is skipped
           because the filesystem cannot store the attribute. Permission, read-only,
           storage, and other I/O failures remain fatal.
-          <a href="https://github.com/gg333/archi/blob/main/src-tauri/src/safe_paths/quarantine.rs">Quarantine source and regression test</a>.
+          <a href="https://github.com/gg333/archi/blob/v0.6.1/src-tauri/src/safe_paths/quarantine.rs">Quarantine source and regression test</a>.
         </p>
 
         <h2>Open, Quick Look, and drag-out</h2>
@@ -179,7 +179,7 @@
           links, special files, executable extensions, executable permission bits,
           scripts, Mach-O, PE, and ELF payloads. File contents are never sent through
           the WebView.
-          <a href="https://github.com/gg333/archi/blob/main/src-tauri/src/safe_paths.rs">Preview validation</a>.
+          <a href="https://github.com/gg333/archi/blob/v0.6.1/src-tauri/src/safe_paths.rs">Preview validation</a>.
         </p>
         <p>
           Dragging a file to Finder is an extraction of that one file rather than an

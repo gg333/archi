@@ -23,7 +23,7 @@
   <meta name="twitter:description" content="Open, create, inspect, and safely extract archives — entirely on your Mac.">
   <meta name="twitter:image" content="https://gg333.github.io/archi/assets/social-card.jpg">
   <link rel="canonical" href="https://gg333.github.io/archi/">
-  <link rel="stylesheet" href="assets/styles.css">
+  <link rel="stylesheet" href="assets/styles.css?v=07">
   <script type="application/ld+json">
     {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Archi","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS 13 or later","softwareVersion":"0.6.1","downloadUrl":"https://github.com/gg333/archi/releases/download/v0.6.1/Archi_0.6.1_universal.dmg","description":"A fast, private archive manager for macOS.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
   </script>
@@ -40,6 +40,7 @@
       <nav class="site-nav" id="site-nav" aria-label="Primary">
         <a href="#features">Features</a>
         <a href="#formats">Formats</a>
+        <a href="./release-notes.html">What’s new</a>
         <a href="./security.html">Security</a>
         <a href="./privacy.html">Privacy</a>
         <a href="https://github.com/gg333/archi" aria-label="Archi on GitHub">
@@ -64,21 +65,17 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <p class="eyebrow eyebrow-accent">Local archive manager for macOS</p>
-          <h1>A fast, private archive manager for your&nbsp;Mac.</h1>
+          <h1>Browse archives like folders on your&nbsp;Mac.</h1>
           <p class="lede">
-            Open, create, inspect, test, and safely extract archives without sending your
-            files anywhere. Archi runs entirely on your Mac, powered by the bundled
-            7-Zip&nbsp;26.02 engine.
+            Find the PDF you need inside a ZIP, preview it with the Space bar, then drag it into Finder.
+            Archi keeps your files on your Mac.
           </p>
           <div class="hero-actions">
             <a class="button button-primary button-lg" href="https://github.com/gg333/archi/releases/download/v0.6.1/Archi_0.6.1_universal.dmg" data-download-link>
               <svg class="button-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               Download for Mac
             </a>
-            <a class="button button-lg" href="https://github.com/gg333/archi">
-              <svg class="button-icon" width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-              View on GitHub
-            </a>
+            <a class="button button-lg" href="#preview">Preview 0.7 ↓</a>
           </div>
           <p class="hero-meta">
             Archi <strong data-version>0.6.1</strong> · macOS 13 or later ·
@@ -98,7 +95,7 @@
       <div class="container trust-strip-inner">
         <div class="trust-item">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
-          Signed &amp; notarized by Apple
+          Developer ID signed · Apple notarized
         </div>
         <div class="trust-item">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
@@ -115,15 +112,40 @@
       </div>
     </div>
 
+    <section id="preview" class="section section-alt" aria-labelledby="preview-title">
+      <div class="container preview-layout">
+        <div>
+          <p class="eyebrow eyebrow-accent">Archi 0.7.0 · In testing</p>
+          <h2 id="preview-title">Fewer steps in Finder</h2>
+          <p>Choose what happens when you double-click an archive. Browse its contents, extract it automatically or have Archi ask each time.</p>
+          <p>Inside Archi, click Extract to unpack your selection. Use the arrow to choose where the files go.</p>
+          <p class="preview-status">The public download is still <a href="#download">Archi 0.6.1</a>.</p>
+          <a class="preview-notes" href="./release-notes.html#preview">What’s changing in 0.7 →</a>
+        </div>
+        <fieldset class="preview-gallery">
+          <legend>Explore the 0.7 interface</legend>
+          <input type="radio" id="extract-view" name="preview" checked>
+          <label for="extract-view">Extract files</label>
+          <input type="radio" id="create-view" name="preview">
+          <label for="create-view">Create an archive</label>
+          <figure class="extract-view">
+            <a href="assets/preview-extract.png"><img loading="lazy" src="assets/preview-extract.png" width="1888" height="1140" alt="Open full-size preview of the Extract menu with a PDF selected in a sample archive"></a>
+            <figcaption>Choose a destination for a selected file or extract everything.</figcaption>
+          </figure>
+          <figure class="create-view">
+            <a href="assets/preview-create.png"><img loading="lazy" src="assets/preview-create.png" width="1888" height="1140" alt="Open full-size preview of New Archive with the suggested filename and advanced options"></a>
+            <figcaption>Archi suggests a name. Open Advanced options to adjust compression or split the archive.</figcaption>
+          </figure>
+        </fieldset>
+      </div>
+    </section>
+
     <!-- ============ Features ============ -->
     <section id="features" class="section">
       <div class="container">
         <p class="eyebrow">Features</p>
-        <h2>Everything an archive app should do</h2>
-        <p class="section-lede">
-          macOS handles basic ZIPs. Archi is a complete archive manager: browse before you
-          extract, build and edit archives, and keep every operation local, observable, and reversible.
-        </p>
+        <h2>What you can do today</h2>
+        <p class="section-lede">Browse, create and edit archives with Archi 0.6.1. All archive operations run locally.</p>
 
         <div class="feature-grid">
           <div class="feature-card">
@@ -134,7 +156,7 @@
           <div class="feature-card">
             <span class="feature-icon"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg></span>
             <h3>Safe, staged extraction</h3>
-            <p>Output is validated in a private staging area first. Unsafe paths, links, collisions, and source replacement are blocked.</p>
+            <p>Output is validated in a private staging area first. Archi checks for unsafe paths, conflicting names and attempts to overwrite the source archive.</p>
           </div>
           <div class="feature-card">
             <span class="feature-icon"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></span>
@@ -149,12 +171,12 @@
           <div class="feature-card">
             <span class="feature-icon"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
             <h3>Private by design</h3>
-            <p>No accounts, uploads, analytics, advertising, or tracking. Passwords are never written to disk.</p>
+            <p>No accounts, uploads, analytics, advertising, or tracking. Archi keeps passwords out of settings, history and diagnostics.</p>
           </div>
           <div class="feature-card">
             <span class="feature-icon"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
-            <h3>Cancellable, observable jobs</h3>
-            <p>See progress, the current entry, speed, and warnings. Cancel while archive work is running; final output commits atomically.</p>
+            <h3>Track progress</h3>
+            <p>Follow the current file, speed and warnings. You can cancel while the engine runs, before Archi starts installing files.</p>
           </div>
         </div>
       </div>
@@ -234,7 +256,7 @@
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
             <div>
               <strong>Extraction is staged &amp; checked</strong>
-              <p>Traversal paths, absolute paths, archive links, unsafe collisions, and source replacement are all blocked before install.</p>
+              <p>Archi checks paths and conflicts, skips symbolic links and extracts valid hard links as independent files.</p>
             </div>
           </div>
           <div class="privacy-point">
