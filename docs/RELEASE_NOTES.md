@@ -1,4 +1,4 @@
-# Archi 0.8.0 · In development
+# Archi 0.8.0 · 16 December 2026
 
 - Use **⌘T** to open one or more archives in tabs, **Control–Tab** to cycle through them and **⌘W** to close the active tab. Test Archive moves to **⇧⌘T**. Drop archives on the tab strip to browse them. Finder’s Browse action now opens all selected archives.
 - Each tab keeps its folder history, filters, sort order and selection. Closing it drops the archive index and any remembered password.
@@ -7,16 +7,13 @@
 - In **Filters**, narrow a filename search to the current folder or search across the archive. Combine an extension with size and modification date ranges. Right-click a nested match and choose **Show in Folder**.
 - Right-click a column header to choose or reorder columns, including compressed size, ratio, encryption, method and CRC. Drag header dividers to resize. Archi remembers column preferences locally.
 - Toggle **Inspector** for sizes, savings, volume count and the latest integrity test in this session. Select a file to see its details and access Quick Look.
+- Updated the JSON, URL, cookie and Zstandard dependencies and frontend tooling. Cleanup now sees a staging lock only after Archi has acquired it.
 
-# Archi 0.7.0 · Local preview
-
-This build is for local testing. The public download still points to the previous release.
-
-## Working with archives
+## Finder and archive improvements from the 0.7 preview
 
 - Click Extract to unpack the selected items, or the entire archive if nothing is selected. New settings default to an archive-named folder beside the original. Existing destination preferences are preserved. If you prefer to choose each time, Archi opens the folder picker.
 - Use the arrow beside Extract for Extract Here, a named folder, a different destination or detailed options. Quick extraction asks about conflicts. The explicit options dialog also supports Skip, Keep Both and Replace.
-- Find Test Archive and Show Compression Columns under More. The status bar distinguishes the visible item count from the archive total and shows sizes. Open Folder goes to the actual extraction or creation destination.
+- Find Test Archive and Customize Columns under More. The status bar distinguishes the visible item count from the archive total and shows sizes. Open Folder goes to the actual extraction or creation destination.
 - New Archive suggests an available name based on your files or folder. Choose another name or location with Choose. Compression and splitting are under Advanced options. Cancelling discards the draft. Failed creation clears the passwords.
 - Finder integration settings let you browse, extract automatically or choose each time. Automatic extraction uses a custom destination when configured, otherwise the archive's parent. Multiple top-level items go into their own folder. Existing files are kept. Optional auto-close applies only after a clean Finder open extraction with no archive being browsed. Explicit Services retain their own actions.
 

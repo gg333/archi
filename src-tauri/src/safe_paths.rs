@@ -273,13 +273,17 @@ impl StagingDirectory {
             .prefix(STAGING_PREFIX)
             .tempdir()
             .map_err(staging_error)?;
+        // Cleanup can run concurrently in a second process. Publish its marker
+        // only once the lock is held, before any payload is staged.
+        let pending_lock = directory.path().join("pending.lock");
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
             .create_new(true)
-            .open(directory.path().join(STAGING_LOCK))
+            .open(&pending_lock)
             .map_err(staging_error)?;
         lock.lock().map_err(staging_error)?;
+        fs::rename(pending_lock, directory.path().join(STAGING_LOCK)).map_err(staging_error)?;
         let external = match external_parent {
             Some(parent) => {
                 let external = tempfile::Builder::new()

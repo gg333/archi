@@ -48,7 +48,7 @@ License material supplied in each upstream package is included under `third_part
 | Rust | cfb | 0.7.3 | MIT | https://github.com/mdsteele/rust-cfb |
 | Rust | cfg-if | 1.0.4 | MIT OR Apache-2.0 | https://github.com/rust-lang/cfg-if |
 | Rust | chrono | 0.4.45 | MIT OR Apache-2.0 | https://github.com/chronotope/chrono |
-| Rust | cookie | 0.18.2 | MIT OR Apache-2.0 | https://github.com/SergioBenitez/cookie-rs |
+| Rust | cookie | 0.18.4 | MIT OR Apache-2.0 | https://github.com/SergioBenitez/cookie-rs |
 | Rust | core-foundation | 0.10.1 | MIT OR Apache-2.0 | https://github.com/servo/core-foundation-rs |
 | Rust | core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 | https://github.com/servo/core-foundation-rs |
 | Rust | core-graphics | 0.24.0 | MIT OR Apache-2.0 | https://github.com/servo/core-foundation-rs |
@@ -98,7 +98,7 @@ License material supplied in each upstream package is included under `third_part
 | Rust | foreign-types | 0.5.0 | MIT/Apache-2.0 | https://github.com/sfackler/foreign-types |
 | Rust | foreign-types-macros | 0.2.4 | MIT/Apache-2.0 | https://github.com/sfackler/foreign-types |
 | Rust | foreign-types-shared | 0.3.1 | MIT/Apache-2.0 | https://github.com/sfackler/foreign-types |
-| Rust | form_urlencoded | 1.2.2 | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
+| Rust | form_urlencoded | 1.2.3 | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
 | Rust | generic-array | 0.14.7 | MIT | https://github.com/fizyk20/generic-array.git |
 | Rust | getrandom | 0.3.4 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
 | Rust | getrandom | 0.4.3 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
@@ -204,7 +204,7 @@ License material supplied in each upstream package is included under `third_part
 | Rust | serde_core | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | Rust | serde_derive | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | Rust | serde_derive_internals | 0.29.1 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
-| Rust | serde_json | 1.0.151 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
+| Rust | serde_json | 1.0.157 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
 | Rust | serde_repr | 0.1.21 | MIT OR Apache-2.0 | https://github.com/dtolnay/serde-repr |
 | Rust | serde_spanned | 1.1.1 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | Rust | serde_with | 3.22.0 | MIT OR Apache-2.0 | https://github.com/jonasbb/serde_with/ |
@@ -264,7 +264,7 @@ License material supplied in each upstream package is included under `third_part
 | Rust | unicode-ident | 1.0.24 | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/dtolnay/unicode-ident |
 | Rust | unicode-normalization | 0.1.25 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-normalization |
 | Rust | unicode-segmentation | 1.13.3 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-segmentation |
-| Rust | url | 2.5.8 | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
+| Rust | url | 2.5.9 | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
 | Rust | urlpattern | 0.3.0 | MIT | https://github.com/denoland/rust-urlpattern |
 | Rust | utf8_iter | 1.0.4 | Apache-2.0 OR MIT | https://github.com/hsivonen/utf8_iter |
 | Rust | uuid | 1.25.0 | Apache-2.0 OR MIT | https://github.com/uuid-rs/uuid |
@@ -284,6 +284,6 @@ License material supplied in each upstream package is included under `third_part
 | Rust | zerovec | 0.11.8 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | Rust | zerovec-derive | 0.11.6 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | Rust | zmij | 1.0.23 | MIT | https://github.com/dtolnay/zmij |
-| Rust | zstd | 0.14.0 | BSD-3-Clause | https://github.com/gyscos/zstd-rs |
-| Rust | zstd-safe | 8.1.0 | BSD-3-Clause | https://github.com/gyscos/zstd-rs |
-| Rust | zstd-sys | 2.1.1+zstd.1.5.7 | BSD-3-Clause | https://github.com/gyscos/zstd-rs |
+| Rust | zstd | 0.14.3 | BSD-3-Clause | https://github.com/gyscos/zstd-rs |
+| Rust | zstd-safe | 8.4.0 | BSD-3-Clause | https://github.com/gyscos/zstd-rs |
+| Rust | zstd-sys | 2.2.0+zstd.1.6.0 | BSD-3-Clause AND BSD-2-Clause | https://github.com/gyscos/zstd-rs |

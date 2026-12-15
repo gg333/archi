@@ -26,11 +26,11 @@ tauri-plugin-dialog = "=2.7.3"
 tauri-plugin-notification = "=2.4.0"
 tauri-plugin-drag = "=2.1.1"
 serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.151"
+serde_json = "=1.0.157"
 tempfile = "=3.27.0"
 unicode-normalization = "=0.1.25"
 zeroize = "=1.9.0"
-zstd = "=0.14.0"
+zstd = "=0.14.3"
 
 [patch.crates-io]
 # Tauri's GTK3 stack still requires glib 0.18. This local copy backports

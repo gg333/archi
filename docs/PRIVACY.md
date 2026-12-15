@@ -1,6 +1,6 @@
 # Archi privacy statement
 
-**Development draft for Archi 0.8.0**
+**Archi 0.8.0 · 16 December 2026**
 
 Archi is a local-first archive utility. Archive creation, listing, testing, modification, and extraction run on your Mac using the bundled 7-Zip engine.
 
@@ -49,7 +49,7 @@ If you enable completion notifications, macOS controls notification permission a
 
 ## Network access and updates
 
-Archi 0.6.1 does not contain an automatic updater or network-based archive features. Apple may perform its own Gatekeeper and notarization checks when you download or open a signed application; those checks are provided by macOS, not Archi telemetry.
+Archi 0.8.0 does not contain an automatic updater or network-based archive features. Apple may perform its own Gatekeeper and notarization checks when you download or open a signed application; those checks are provided by macOS, not Archi telemetry.
 
 ## Third-party software
 

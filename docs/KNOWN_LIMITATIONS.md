@@ -1,4 +1,4 @@
-# Archi 0.8.0 development limitations
+# Archi 0.8.0 known limitations
 
 ## Platform and distribution
 

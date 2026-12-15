@@ -1,7 +1,7 @@
 # Archi security design
 
 This document describes the security boundaries and extraction controls in
-Archi 0.6.x. It is a description of the current implementation, not a claim of formal verification or an independent
+Archi 0.8.x. It is a description of the current implementation, not a claim of formal verification or an independent
 security audit.
 
 Report suspected vulnerabilities privately as described in

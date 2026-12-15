@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://gg333.github.io/archi/"><strong>Website</strong></a>
   ·
-  <a href="https://github.com/gg333/archi/releases/tag/v0.6.1"><strong>Download Archi 0.6.1</strong></a>
+  <a href="https://github.com/gg333/archi/releases/latest"><strong>Download Archi for Mac</strong></a>
 </p>
 
 <p align="center">
@@ -22,16 +22,16 @@ Archi makes it easy to open, create, inspect, test, modify, and safely extract
 archives without sending your files anywhere. It runs locally and uses the
 bundled 7-Zip 26.02 engine for archive operations.
 
-## 0.8.0 development build
+## New in 0.8.0
 
-The [development notes](docs/RELEASE_NOTES.md) cover tabs, batch extraction and testing, multi-item drag-out, advanced search, custom columns and the Inspector. These features are being tested locally. The download above is the public 0.6.1 release.
+The [release notes](docs/RELEASE_NOTES.md) cover tabs, batch extraction and testing, multi-item drag-out, advanced search, custom columns and the Inspector.
 
 ## Features
 
 - Browse, filter by filename or file type, sort, and test archives before extracting them.
 - Navigate large archives with a hideable, lazily loaded folder sidebar.
 - Open a safe archived file in its normal Mac application, or press Spacebar for Quick Look.
-- Drag a regular file from an archive directly into Finder to extract a copy there.
+- Drag selected files and folders from an archive into Finder.
 - Drop an archive to open it, several archives to extract them, files and folders to create an archive, or items into an open ZIP or 7z archive to add them to the folder you are viewing.
 - Extract an entire archive or selected files and folders.
 - Create ZIP, 7z, TAR.GZ, TAR.XZ, TAR.ZST, GZIP, XZ, and Zstandard files.
@@ -53,8 +53,7 @@ Windows and Linux builds are not available yet.
 
 ## Install
 
-1. Download `Archi_0.6.1_universal.dmg` from the
-   [v0.6.1 release](https://github.com/gg333/archi/releases/tag/v0.6.1).
+1. Download the universal DMG from the [latest release](https://github.com/gg333/archi/releases/latest).
 2. Open the DMG and drag **Archi** into **Applications**.
 3. Open Archi from Applications.
 
