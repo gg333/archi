@@ -27,7 +27,7 @@
         <a href="./release-notes.html">What’s new</a>
         <a href="./security.html">Security</a>
         <a href="./privacy.html">Privacy</a>
-        <a href="https://github.com/gg333/archi">GitHub</a>
+        <a href="./help.html">Help &amp; Support</a>
       </nav>
       <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation menu"><span></span><span></span><span></span></button>
       <a class="button button-primary header-download" href="https://github.com/gg333/archi/releases/download/v0.9.1/Archi_0.9.1_universal.dmg" data-download-link>Download</a>
@@ -54,39 +54,23 @@
 
         <p class="table-hint">Scroll horizontally to see every operation.</p>
         <div class="table-wrap" tabindex="0" aria-label="Supported formats matrix; scroll horizontally for more columns">
-          <table class="matrix">
-            <thead>
-              <tr>
-                <th scope="col">Format</th>
-                <th scope="col">Browse</th>
-                <th scope="col">Test / extract</th>
-                <th scope="col">Create</th>
-                <th scope="col">Encryption</th>
-                <th scope="col">Modify</th>
-                <th scope="col">Multi-volume</th>
-                <th scope="col">Comments</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr><td>ZIP</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="yes">Read and AES-256 create</td><td class="yes">Add/delete/rename</td><td class="yes">Create/extract</td><td class="yes">Read/edit UTF-8</td></tr>
-              <tr><td>7z</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="yes">Read and AES-256 create</td><td class="yes">Add/delete/rename</td><td class="yes">Create/extract</td><td class="no">No</td></tr>
-              <tr><td>RAR / RAR5</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="no">No</td><td class="partial">Read when supported by engine</td><td class="no">No</td><td class="partial">Engine-dependent</td><td class="no">No</td></tr>
-              <tr><td>TAR</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
-              <tr><td>TGZ / TAR.GZ</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="yes">Supported (.tar.gz)</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
-              <tr><td>TBZ2 / TAR.BZ2</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
-              <tr><td>TXZ / TAR.XZ</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="yes">Supported (.tar.xz)</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
-              <tr><td>GZIP stream</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
-              <tr><td>BZIP2 stream</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
-              <tr><td>XZ stream</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
-              <tr><td>AR</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
-              <tr><td>CPIO</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
-              <tr><td>TAR.ZST</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="yes">Supported (.tar.zst)</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
-              <tr><td>Zstandard stream</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="yes">Supported</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
-              <tr><td>CAB</td><td class="partial">Best effort</td><td class="partial">Best effort</td><td class="no">No</td><td class="partial">Engine-dependent</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
-              <tr><td>ISO</td><td class="partial">Best effort</td><td class="partial">Best effort</td><td class="no">No</td><td class="partial">Engine-dependent</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
-              <tr><td>LZH / LHA</td><td class="partial">Best effort</td><td class="partial">Best effort</td><td class="no">No</td><td class="partial">Engine-dependent</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
-            </tbody>
-          </table>
+          <table class="matrix"><thead><tr><th>Format</th><th>Browse</th><th>Test/extract</th><th>Create</th><th>Encryption</th><th>Modify</th><th>Multi-volume</th><th>Comments</th></tr></thead><tbody><tr><td>ZIP</td><td>Supported</td><td>Supported</td><td>Supported</td><td>Read and AES-256 create</td><td>Add/delete/rename</td><td>Create/extract</td><td>Read/edit UTF-8</td></tr>
+<tr><td>7z</td><td>Supported</td><td>Supported</td><td>Supported</td><td>Read and AES-256 create</td><td>Add/delete/rename</td><td>Create/extract</td><td>No</td></tr>
+<tr><td>RAR/RAR5</td><td>Supported</td><td>Supported</td><td>No</td><td>Read when supported by engine</td><td>No</td><td>Engine-dependent</td><td>No</td></tr>
+<tr><td>TAR</td><td>Supported</td><td>Supported</td><td>No</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+<tr><td>TGZ / TAR.GZ</td><td>Supported</td><td>Supported</td><td>Supported (.tar.gz)</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+<tr><td>TBZ2 / TAR.BZ2</td><td>Supported</td><td>Supported</td><td>No</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+<tr><td>TXZ / TAR.XZ</td><td>Supported</td><td>Supported</td><td>Supported (.tar.xz)</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+<tr><td>GZIP stream</td><td>Supported</td><td>Supported</td><td>Supported</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+<tr><td>BZIP2 stream</td><td>Supported</td><td>Supported</td><td>No</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+<tr><td>XZ stream</td><td>Supported</td><td>Supported</td><td>Supported</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+<tr><td>AR</td><td>Supported</td><td>Supported</td><td>No</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+<tr><td>CPIO</td><td>Supported</td><td>Supported</td><td>No</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+<tr><td>TAR.ZST</td><td>Supported</td><td>Supported</td><td>Supported (.tar.zst)</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+<tr><td>Zstandard stream</td><td>Supported</td><td>Supported</td><td>Supported</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+<tr><td>CAB</td><td>Best effort</td><td>Best effort</td><td>No</td><td>Engine-dependent</td><td>No</td><td>No</td><td>No</td></tr>
+<tr><td>ISO</td><td>Best effort</td><td>Best effort</td><td>No</td><td>Engine-dependent</td><td>No</td><td>No</td><td>No</td></tr>
+<tr><td>LZH / LHA</td><td>Best effort</td><td>Best effort</td><td>No</td><td>Engine-dependent</td><td>No</td><td>No</td><td>No</td></tr></tbody></table>
         </div>
 
         <h2>Important behavior</h2>

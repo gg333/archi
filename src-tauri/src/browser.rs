@@ -40,7 +40,61 @@ struct OpenArchive {
     fingerprint: Fingerprint,
 }
 
-use crate::safe_paths::{self, RewriteFingerprint as Fingerprint};
+use crate::safe_paths::{self, RewriteFingerprint};
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Fingerprint {
+    pub(crate) strict: RewriteFingerprint,
+    #[cfg(target_os = "macos")]
+    generation: Option<u32>,
+}
+
+impl Fingerprint {
+    pub(crate) fn matches(self, other: Self) -> bool {
+        // Finder can update last-used metadata shortly after launch. This
+        // changes ctime, but does not advance the file's write generation.
+        #[cfg(target_os = "macos")]
+        if let (Some(a), Some(b)) = (self.generation, other.generation) {
+            return a == b && self.strict.same_file_and_mtime(other.strict);
+        }
+        self.strict == other.strict
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn write_generation(path: &Path) -> Option<u32> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut request = libc::attrlist {
+        bitmapcount: libc::ATTR_BIT_MAP_COUNT,
+        commonattr: libc::ATTR_CMN_RETURNED_ATTRS | libc::ATTR_CMN_GEN_COUNT,
+        reserved: 0,
+        volattr: 0,
+        dirattr: 0,
+        fileattr: 0,
+        forkattr: 0,
+    };
+    // getattrlist returns the length, the five returned attribute masks,
+    // then the requested UInt32 generation. Unsupported volumes may omit it.
+    let mut result = [0_u32; 7];
+    let len = std::mem::size_of_val(&result);
+    // SAFETY: the path is NUL-terminated and both buffers remain live for
+    // this synchronous call. The supplied byte count matches the output.
+    let status = unsafe {
+        libc::getattrlist(
+            path.as_ptr(),
+            std::ptr::addr_of_mut!(request).cast(),
+            result.as_mut_ptr().cast(),
+            len,
+            libc::FSOPT_ATTR_CMN_EXTENDED,
+        )
+    };
+    (status == 0
+        && result[0] as usize == len
+        && result[1] & libc::ATTR_CMN_GEN_COUNT != 0
+        && result[6] != 0)
+        .then_some(result[6])
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -141,7 +195,13 @@ impl ArchiveStore {
             }
             entry.fingerprint
         };
-        safe_paths::ArchiveRewrite::from_version(path, version)
+        // Start the rewrite with fresh strict metadata only after validating
+        // against the open document. Keep strict checks throughout the write.
+        let now = fingerprint(path)?;
+        if !version.matches(now) {
+            return Err(safe_paths::archive_changed());
+        }
+        safe_paths::ArchiveRewrite::from_version(path, now.strict)
     }
 
     pub(crate) fn install_version(
@@ -154,7 +214,7 @@ impl ArchiveStore {
         reject_duplicate_paths(&entries)?;
         let path_buf = PathBuf::from(&path);
         let fingerprint = fingerprint(&path_buf)?;
-        if fingerprint != expected {
+        if !fingerprint.matches(expected) {
             return Err(safe_paths::archive_changed());
         }
         let name = path_buf
@@ -292,10 +352,30 @@ impl ArchiveStore {
         Ok(child_folders(&entries, folder, show_hidden))
     }
 
+    // Finder can extract an unopened archive. A selection from an existing
+    // tab, however, must still describe the same archive we listed.
+    pub(crate) fn extraction_version(&self, path: &Path) -> Result<Fingerprint, ArchiveError> {
+        let version = fingerprint(path)?;
+        if self
+            .0
+            .lock()
+            .map_err(lock_error)?
+            .get(path)
+            .is_some_and(|open| !open.fingerprint.matches(version))
+        {
+            return Err(safe_paths::archive_changed());
+        }
+        Ok(version)
+    }
+
     pub(crate) fn changed(&self, path: &str) -> Result<bool, ArchiveError> {
-        let guard = self.0.lock().map_err(lock_error)?;
-        let archive = current(&guard, path)?;
-        Ok(fingerprint(&archive.path)? != archive.fingerprint)
+        // A cloud volume may stall during stat. Do not block the other tabs.
+        let (path, expected) = {
+            let guard = self.0.lock().map_err(lock_error)?;
+            let archive = current(&guard, path)?;
+            (archive.path.clone(), archive.fingerprint)
+        };
+        Ok(!fingerprint(&path)?.matches(expected))
     }
 
     #[cfg(test)]
@@ -711,7 +791,11 @@ pub(crate) fn fingerprint(path: &Path) -> Result<Fingerprint, ArchiveError> {
             format!("Could not inspect the open archive: {error}"),
         )
     })?;
-    Ok(safe_paths::rewrite_fingerprint(&metadata))
+    Ok(Fingerprint {
+        strict: safe_paths::rewrite_fingerprint(&metadata),
+        #[cfg(target_os = "macos")]
+        generation: write_generation(path),
+    })
 }
 
 fn lock_error<T>(_: std::sync::PoisonError<T>) -> ArchiveError {
@@ -990,6 +1074,77 @@ mod tests {
             filtered.file_types,
             ["__file__", "__folder__", "png", "txt"]
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn finder_metadata_does_not_invalidate_an_open_zip() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("sample.zip");
+        fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../tests/fixtures/archives/sample.zip"
+            ),
+            &path,
+        )
+        .unwrap();
+        let name = path.to_str().unwrap();
+        let store = ArchiveStore::default();
+        let engine = crate::archive::bundled_engine().unwrap();
+        let listing = crate::archive::inspect_archive(&engine, &path, None).unwrap();
+        store
+            .install(name.into(), "test".into(), listing.entries)
+            .unwrap();
+        let before = fingerprint(&path).unwrap();
+        let original = fs::read(&path).unwrap();
+        let modified = fs::metadata(&path).unwrap().modified().unwrap();
+        let status = std::process::Command::new("/usr/bin/xattr")
+            .args([
+                "-wx",
+                "com.apple.lastuseddate#PS",
+                "01000000000000000000000000000000",
+            ])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(!store.changed(name).unwrap());
+        let manager = crate::jobs::JobManager::default();
+        let job = manager.start("extract", 0).unwrap();
+        let plan =
+            crate::archive::prepare_extraction(&["hello.txt".into()], listing.layout).unwrap();
+        let stage = safe_paths::StagingDirectory::create().unwrap();
+        crate::jobs::run_extract(&job, &engine, &path, stage.path(), &plan, None, Some(1024))
+            .unwrap();
+        let after = fingerprint(&path).unwrap();
+        assert!(before.matches(after));
+        assert!(store.extraction_version(&path).is_ok());
+        assert!(!Fingerprint {
+            generation: None,
+            ..before
+        }
+        .matches(after));
+        assert_eq!(
+            fs::read(stage.path().join("hello.txt")).unwrap(),
+            b"Hello from Archive App.\n"
+        );
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let mut edited = original;
+        edited[0] ^= 1;
+        fs::write(&path, edited).unwrap();
+        fs::File::open(&path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert!(store.changed(name).unwrap());
+        assert_eq!(
+            store.extraction_version(&path).unwrap_err().code,
+            "archive_changed"
+        );
+        assert_eq!(store.rewrite(&path).err().unwrap().code, "archive_changed");
+        store.release(name).unwrap();
+        assert!(store.extraction_version(&path).is_ok());
     }
 
     #[test]

@@ -185,13 +185,14 @@ impl JobManager {
         let Some(control) = current else {
             return Ok(false);
         };
+        let mut child = control.child.lock().map_err(lock_error)?;
         if expected.is_some_and(|id| id != control.id)
             || control.phase.load(Ordering::SeqCst) >= COMMITTING
         {
             return Ok(false);
         }
         control.cancel_requested.store(true, Ordering::SeqCst);
-        if let Some(child) = control.child.lock().map_err(lock_error)?.as_mut() {
+        if let Some(child) = child.as_mut() {
             let _ = child.kill();
         }
         Ok(true)
@@ -210,6 +211,8 @@ impl JobControl {
     }
 
     pub(crate) fn begin_commit(&self) -> Result<(), ArchiveError> {
+        // Serialize the last cancellable instant with cancel_matching.
+        let _guard = self.child.lock().map_err(lock_error)?;
         self.phase.store(COMMITTING, Ordering::SeqCst);
         if self.cancelled() {
             return Err(cancelled_error());
@@ -498,7 +501,7 @@ pub(crate) fn run_zstd(
     archive::encode_zstd(source, archive_path, compression, |processed| {
         control.update_processed(processed)
     })?;
-    control.phase.store(COMMITTING, Ordering::SeqCst);
+    control.begin_commit()?;
     control.complete_output("", "")
 }
 
@@ -808,6 +811,16 @@ mod tests {
         let status = job.snapshot().unwrap();
         assert_eq!(status.processed_bytes, 19);
         assert_eq!(status.phase, "running");
+    }
+
+    #[test]
+    fn cancelled_update_cannot_enter_install() {
+        let manager = JobManager::default();
+        let update = manager.start("update", 0).unwrap();
+        assert!(manager.cancel_matching(Some(update.id)).unwrap());
+        assert_eq!(update.begin_commit().unwrap_err().code, "cancelled");
+        drop(update);
+        assert!(!manager.is_active());
     }
 
     #[test]

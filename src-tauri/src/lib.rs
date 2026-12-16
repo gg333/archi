@@ -85,6 +85,7 @@ mod macos_services {
     unsafe extern "C" {
         fn archive_app_register_services();
         fn archive_app_install_quit_guard();
+        fn archi_install_help_shortcut();
         fn archive_app_quick_look(path: *const c_char);
         fn archive_app_icon_data_url(key: *const c_char) -> *mut c_char;
         fn archive_app_free_string(value: *mut c_char);
@@ -100,8 +101,12 @@ mod macos_services {
         }
     }
 
-    pub(super) fn install_quit_guard() {
-        unsafe { archive_app_install_quit_guard() };
+    pub(super) fn install_app_hooks() {
+        // SAFETY: Tauri setup runs on the AppKit main thread after menu creation.
+        unsafe {
+            archive_app_install_quit_guard();
+            archi_install_help_shortcut();
+        }
     }
 
     pub(super) fn open_documents(paths: Vec<String>) {
@@ -184,7 +189,12 @@ mod macos_services {
     /// exit-requested event.
     #[unsafe(no_mangle)]
     pub extern "C" fn archive_app_should_terminate() -> bool {
-        APP_HANDLE.get().is_none_or(crate::quit_guard::allow_exit)
+        APP_HANDLE.get().is_none_or(|app| {
+            if let Some(data) = app.try_state::<crate::settings::LocalData>() {
+                let _ = data.record("lifecycle", Some("appkit_quit"));
+            }
+            crate::quit_guard::allow_exit(app)
+        })
     }
 
     fn dispatch(app: AppHandle, requests: ShellRequestStore, action: String, paths: Vec<String>) {
@@ -336,6 +346,11 @@ pub(crate) mod app_menu {
                 help.append(&about)?;
             }
             help.append(&item(
+                "archi-help",
+                "Archi Help",
+                Some("CmdOrCtrl+Shift+/"),
+            )?)?;
+            help.append(&item(
                 "shortcuts",
                 "Keyboard Shortcuts",
                 Some("CmdOrCtrl+/"),
@@ -414,6 +429,22 @@ pub(crate) mod app_menu {
         let Some(state) = app.try_state::<AppMenu>() else {
             return;
         };
+        if id == "archi-help" {
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = crate::commands::open_help(handle, "start".into()).await;
+            });
+            return;
+        }
+        if let Some(help) = app
+            .get_webview_window("help")
+            .filter(|w| w.is_focused().unwrap_or(false))
+        {
+            if id == "close-archive" {
+                let _ = help.close();
+            }
+            return;
+        }
         if let Some(window) = app
             .get_webview_window("preferences")
             .filter(|w| w.is_focused().unwrap_or(false))
@@ -562,10 +593,11 @@ pub fn run() {
                 Err(error) => eprintln!("Preview cache is unavailable: {error}"),
             }
             #[cfg(target_os = "macos")]
-            macos_services::install_quit_guard();
+            macos_services::install_app_hooks();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::open_help,
             commands::recovery_status,
             updates::check_update,
             updates::install_update,
@@ -625,68 +657,93 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     macos_services::register(app.handle().clone(), shell_requests);
 
-    app.run(|handle, event| match event {
-        #[cfg(target_os = "macos")]
-        tauri::RunEvent::Opened { urls } => {
-            let paths = urls
-                .into_iter()
-                .filter_map(|url| url.to_file_path().ok())
-                .filter(|path| path.is_file())
-                .map(|path| path.to_string_lossy().into_owned())
-                .collect::<Vec<_>>();
-            if !paths.is_empty() {
-                macos_services::open_documents(paths);
+    app.run(|handle, event| {
+        let stage = match &event {
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::CloseRequested { .. },
+                ..
+            } if label == "main" => Some("main_close_requested"),
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Destroyed,
+                ..
+            } if label == "main" => Some("main_destroyed"),
+            tauri::RunEvent::ExitRequested { code: Some(_), .. } => Some("programmatic_exit"),
+            tauri::RunEvent::ExitRequested { .. } => Some("exit_requested"),
+            tauri::RunEvent::Exit => Some("exit"),
+            _ => None,
+        };
+        if let (Some(stage), Some(data)) = (stage, handle.try_state::<settings::LocalData>()) {
+            let _ = data.record("lifecycle", Some(stage));
+        }
+        match event {
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Opened { urls } => {
+                let paths = urls
+                    .into_iter()
+                    .filter_map(|url| url.to_file_path().ok())
+                    .filter(|path| path.is_file())
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect::<Vec<_>>();
+                if !paths.is_empty() {
+                    macos_services::open_documents(paths);
+                }
             }
-        }
-        tauri::RunEvent::WindowEvent {
-            label,
-            event: tauri::WindowEvent::Destroyed,
-            ..
-        } if label == "main" => {
-            if let Some(settings) = handle.get_webview_window("preferences") {
-                let _ = settings.destroy();
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Destroyed,
+                ..
+            } if label == "main" => {
+                if let Some(help) = handle.get_webview_window("help") {
+                    let _ = help.destroy();
+                }
+                if let Some(settings) = handle.get_webview_window("preferences") {
+                    let _ = settings.destroy();
+                }
             }
-        }
-        tauri::RunEvent::Exit => {
-            if let Ok(cache) = handle.path().app_cache_dir() {
-                let _ = safe_paths::cleanup_stale_previews(
-                    &cache.join("Previews"),
-                    std::time::Duration::ZERO,
-                );
+            tauri::RunEvent::Exit => {
+                if let Ok(cache) = handle.path().app_cache_dir() {
+                    let _ = safe_paths::cleanup_stale_previews(
+                        &cache.join("Previews"),
+                        std::time::Duration::ZERO,
+                    );
+                }
             }
-        }
-        tauri::RunEvent::ExitRequested { api, .. } if !quit_guard::allow_exit(handle) => {
-            api.prevent_exit();
-        }
-        tauri::RunEvent::WindowEvent {
-            label,
-            event: tauri::WindowEvent::Destroyed,
-            ..
-        } if label == "preferences" => {
-            use tauri::Emitter;
-            let _ = handle.emit_to("main", "preferences-closed", ());
-        }
-        tauri::RunEvent::WindowEvent {
-            label,
-            event: tauri::WindowEvent::CloseRequested { api, .. },
-            ..
-        } if label == "preferences" => {
-            let jobs = handle.state::<jobs::JobManager>();
-            if jobs
-                .status()
-                .ok()
-                .flatten()
-                .is_some_and(|job| job.operation == "update")
-            {
+            tauri::RunEvent::ExitRequested { api, .. } if !quit_guard::allow_exit(handle) => {
+                api.prevent_exit();
+            }
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Destroyed,
+                ..
+            } if label == "preferences" => {
+                use tauri::Emitter;
+                let _ = handle.emit_to("main", "preferences-closed", ());
+            }
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::CloseRequested { api, .. },
+                ..
+            } if label == "preferences" => {
+                let jobs = handle.state::<jobs::JobManager>();
+                if jobs
+                    .status()
+                    .ok()
+                    .flatten()
+                    .is_some_and(|job| job.operation == "update")
+                {
+                    api.prevent_close();
+                }
+            }
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::CloseRequested { api, .. },
+                ..
+            } if label == "main" && !quit_guard::allow_exit(handle) => {
                 api.prevent_close();
             }
+            _ => {}
         }
-        tauri::RunEvent::WindowEvent {
-            event: tauri::WindowEvent::CloseRequested { api, .. },
-            ..
-        } if !quit_guard::allow_exit(handle) => {
-            api.prevent_close();
-        }
-        _ => {}
     });
 }

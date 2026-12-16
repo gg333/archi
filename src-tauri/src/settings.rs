@@ -269,7 +269,15 @@ impl LocalData {
     pub(crate) fn record(&self, event: &str, code: Option<&str>) -> Result<(), ArchiveError> {
         if !matches!(
             event,
-            "startup" | "open" | "create" | "extract" | "test" | "modify" | "error"
+            "startup"
+                | "open"
+                | "create"
+                | "extract"
+                | "test"
+                | "modify"
+                | "error"
+                | "lifecycle"
+                | "update"
         ) || code.is_some_and(|value| {
             value.len() > 64
                 || !value
@@ -529,6 +537,9 @@ mod tests {
         assert_eq!(data.load().unwrap(), settings);
         assert!(!data.reset().unwrap().show_hidden_entries);
         data.record("open", Some("wrong_password")).unwrap();
+        data.record("update", Some("installing")).unwrap();
+        data.record("lifecycle", Some("main_ready")).unwrap();
+        assert!(data.record("lifecycle", Some("/tmp/private.zip")).is_err());
         assert!(data.record("open", Some("secret value")).is_err());
         let export = directory.path().join("export.log");
         data.export_diagnostics(&export).unwrap();

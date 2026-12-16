@@ -68,10 +68,20 @@ pub(crate) struct RewriteFingerprint {
     changed_nanoseconds: i64,
 }
 
+#[cfg(target_os = "macos")]
+impl RewriteFingerprint {
+    pub(crate) fn same_file_and_mtime(self, other: Self) -> bool {
+        self.device == other.device
+            && self.inode == other.inode
+            && self.len == other.len
+            && self.modified == other.modified
+    }
+}
+
 pub(crate) fn archive_changed() -> ArchiveError {
     ArchiveError::new(
         "archive_changed",
-        "This archive changed on disk. Reload it before editing.",
+        "This archive changed on disk. Reload it before continuing.",
     )
 }
 
@@ -853,7 +863,7 @@ pub(crate) fn commit_with_decisions(
     })?;
 
     let mut index = DestinationIndex {
-        revision: Some(crate::browser::fingerprint(&protected_source)?),
+        revision: Some(crate::browser::fingerprint(&protected_source)?.strict),
         decisions,
         ..Default::default()
     };

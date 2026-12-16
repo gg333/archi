@@ -1,3 +1,4 @@
+import { HelpLink } from "./HelpLink";
 import { useEffect, useRef, type FormEventHandler } from "react";
 import type { ConflictPolicy, JobSnapshot } from "../types";
 import { Modal } from "./Modal";
@@ -12,7 +13,7 @@ export function JobShelf({ job, onCancel }: { job: JobSnapshot; onCancel: () => 
     ? Math.ceil((job.totalBytes-job.processedBytes)/job.bytesPerSecond) : 0;
   return (
     <section className="job-shelf" aria-label={`${job.operation} progress`}>
-      <div className="job-heading" aria-live="polite"><strong>{title} · {capitalize(job.phase)}</strong>{!indeterminate && <span>{job.percent}%</span>}</div>
+      <div className="job-heading"><strong role="status">{title} · {capitalize(job.phase)}</strong>{!indeterminate && <span>{job.percent}%</span>}</div>
       {indeterminate ? <progress aria-label={title + " · " + job.phase} /> : <progress aria-label={title} max="100" value={job.percent}>{job.percent}%</progress>}
       <div className="job-details">
         <span>{cancelling ? "Stopping and cleaning up temporary files…" : finishing ? "Finishing safely. Keep the drive connected." : job.currentEntry ?? (indeterminate ? "Working…" : `${formatBytes(job.processedBytes)} of ${formatBytes(job.totalBytes)}`)}</span>
@@ -54,7 +55,7 @@ export function ExtractDialog({
         <label>Destination<div className="output-picker"><input readOnly value={destination} /><button type="button" onClick={onChooseDestination}>Choose…</button></div></label>
         <label>Existing files<select value={policy} onChange={(event) => onPolicyChange(event.target.value as ConflictPolicy)}><option value="ask">Ask before changing</option><option value="replace">Replace files</option><option value="skip">Skip files</option><option value="keepBoth">Keep both</option></select></label>
         <label className="checkbox-label"><input type="checkbox" checked={reveal} onChange={(event) => onRevealChange(event.target.checked)} />Open destination after extraction</label>
-        <p>Folder structure is preserved. Existing files follow the policy above.</p>
+        <div><HelpLink topic="extract">Destinations and conflicts</HelpLink> · <HelpLink topic="limits">Extraction limits</HelpLink></div>
         <div className="modal-actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Extract {selectedCount || "All"}</button></div>
       </form>
     </Modal>
@@ -95,6 +96,7 @@ export function PasswordDialog({
         <h2 id="password-title">Archive password</h2>
         <p>Enter the password for {archiveName}.</p>
         {error && <p id="password-error" className="inline-error" role="alert">{error}</p>}
+        <HelpLink topic="create">Password help</HelpLink>
         <label>Password<input ref={field} disabled={busy} aria-invalid={!!error} aria-describedby={error ? "password-error" : undefined} autoFocus type={showPassword ? "text" : "password"} value={password} onChange={(event) => onPasswordChange(event.target.value)} autoComplete="off" /></label>
         <label className="checkbox-label"><input type="checkbox" disabled={busy} checked={showPassword} onChange={(event) => onShowPasswordChange(event.target.checked)} />Show password</label>
         <div className="modal-actions"><button type="button" onClick={onClose} disabled={busy}>Cancel</button><button className="primary-button" type="submit" disabled={!password || busy}>{busy ? "Checking…" : "Continue"}</button></div>

@@ -174,22 +174,56 @@ char *archi_handler_info(const char *extension) {
 
 // Called only from a blocking worker. Keep the UI thread available for
 // the macOS permission sheet and its asynchronous completion.
-bool archi_use_for_type(const char *extension) {
+// Return only a status code. NSError descriptions may include private paths.
+int archi_use_for_type(const char *extension) {
   @autoreleasepool {
-    if (NSThread.isMainThread) return false;
+    if (NSThread.isMainThread) return -1;
     UTType *type = [UTType typeWithFilenameExtension:[NSString stringWithUTF8String:extension]];
     NSBundle *ours = NSBundle.mainBundle;
     if (!type.declared || [type isEqual:UTTypeArchive] || [type isEqual:UTTypeData] ||
-        ![ours.bundlePath isEqualToString:@"/Applications/Archi.app"]) return false;
+        ![ours.bundlePath isEqualToString:@"/Applications/Archi.app"]) return -1;
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
-    __block BOOL success = NO;
+    __block int result = -1;
     dispatch_async(dispatch_get_main_queue(), ^{
       [NSWorkspace.sharedWorkspace setDefaultApplicationAtURL:ours.bundleURL toOpenContentType:type
         completionHandler:^(NSError *error) {
-          success = error == nil;
+          if (!error) result = 0;
+          else if (([error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSUserCancelledError) ||
+                   ([error.domain isEqualToString:NSOSStatusErrorDomain] && error.code == -128)) result = -3;
+          else if ([error.domain isEqualToString:NSPOSIXErrorDomain] && error.code == ENOENT) result = -4;
+          else if (([error.domain isEqualToString:NSPOSIXErrorDomain] && (error.code == EPERM || error.code == EACCES)) ||
+                   ([error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSFileWriteNoPermissionError)) result = -5;
+          else result = -6;
           dispatch_semaphore_signal(done);
         }];
     });
-    return dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 90 * NSEC_PER_SEC)) == 0 && success;
+    return dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 90 * NSEC_PER_SEC)) == 0 ? result : -2;
+  }
+}
+
+// AppKit matches the printable question mark. A shifted slash accelerator
+// otherwise competes with the unshifted Keyboard Shortcuts command.
+void archi_install_help_shortcut(void) {
+  for (NSMenuItem *menu in NSApp.mainMenu.itemArray) {
+    NSMenuItem *help = [menu.submenu itemWithTitle:@"Archi Help"];
+    if (help) {
+      help.keyEquivalent = @"?";
+      help.keyEquivalentModifierMask = NSEventModifierFlagCommand;
+      // Handle layouts which deliver the base slash plus Shift before
+      // AppKit dispatches the unshifted shortcut to the menu.
+      [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+        NSEventModifierFlags flags = event.modifierFlags;
+        if (!(flags & NSEventModifierFlagCommand) ||
+            (flags & (NSEventModifierFlagControl | NSEventModifierFlagOption))) return event;
+        NSString *key = event.charactersIgnoringModifiers;
+        if ([key isEqualToString:@"?"] ||
+            ((flags & NSEventModifierFlagShift) && [key isEqualToString:@"/"])) {
+          if (!event.isARepeat) [NSApp sendAction:help.action to:help.target from:help];
+          return nil;
+        }
+        return event;
+      }];
+      return;
+    }
   }
 }

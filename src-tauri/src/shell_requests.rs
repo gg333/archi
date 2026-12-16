@@ -231,18 +231,25 @@ impl ShellRequestStore {
         #[cfg(target_os = "macos")]
         {
             unsafe extern "C" {
-                fn archi_use_for_type(extension: *const std::ffi::c_char) -> bool;
+                fn archi_use_for_type(extension: *const std::ffi::c_char) -> std::ffi::c_int;
             }
-            let name = std::ffi::CString::new(extension).map_err(|_| unavailable())?;
+            let name = std::ffi::CString::new(extension.as_str()).map_err(|_| unavailable())?;
             // SAFETY: the bridge copies the extension before dispatching to AppKit.
-            if unsafe { archi_use_for_type(name.as_ptr()) } {
-                return Ok(());
+            let result = unsafe { archi_use_for_type(name.as_ptr()) };
+            association_result(result)?;
+            // Launch Services can report success before publishing its new handler.
+            for attempt in 0..5 {
+                if attempt > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
+                if self.status().default_extensions.contains(&extension) {
+                    return Ok(());
+                }
             }
+            Err(ArchiveError::new("association_pending","macOS has not confirmed this copy of Archi as the default. Refresh Status before trying again."))
         }
-        Err(ArchiveError::new(
-            "association_declined",
-            "macOS did not confirm the change. Refresh Status or use Get Info in Finder.",
-        ))
+        #[cfg(not(target_os = "macos"))]
+        Err(unavailable())
     }
 
     fn consume_file(&self, path: &Path) -> Result<ShellRequest, ArchiveError> {
@@ -299,6 +306,33 @@ impl ShellRequestStore {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn association_result(status: i32) -> Result<(), ArchiveError> {
+    let (code,message) = match status {
+        0 => return Ok(()),
+        -2 => ("association_timeout","The macOS prompt timed out. Check for a pending prompt, then refresh the status."),
+        -3 => ("association_declined","The change was cancelled. Check the current default below."),
+        -4 => ("association_missing","macOS could not locate the item (error 2). Open Archi from Applications and try a local copy in Finder."),
+        -5 => ("association_permission","macOS denied the change. Check account restrictions or use Get Info in Finder."),
+        _ => ("association_failed","macOS could not set this default. Open Archi from Applications and try Get Info → Open with → Change All in Finder."),
+    };
+    Err(ArchiveError::new(code, message))
+}
+
+#[test]
+fn finder_failures_are_distinct() {
+    assert!(association_result(0).is_ok());
+    for (status, code) in [
+        (-2, "association_timeout"),
+        (-3, "association_declined"),
+        (-4, "association_missing"),
+        (-5, "association_permission"),
+        (-6, "association_failed"),
+    ] {
+        assert_eq!(association_result(status).unwrap_err().code, code);
+    }
+}
+
 // A live provider alone does not imply a correctly packaged service or association.
 fn bundle_actions(info: &plist::Value) -> (usize, Vec<&str>) {
     use plist::Value;
@@ -340,7 +374,9 @@ fn validate_request(request: &ShellRequest) -> Result<(), ArchiveError> {
         return Err(invalid_request("Unsupported shell request version"));
     }
     if request.paths.is_empty() {
-        return Err(invalid_request("No items were selected"));
+        return Err(invalid_request(
+            "Finder sent no readable items. Select the files again or open them directly in Archi.",
+        ));
     }
     if request.paths.len() > MAX_PATHS {
         return Err(invalid_request("Select at most 1,000 items at a time"));
@@ -358,7 +394,7 @@ fn validate_request(request: &ShellRequest) -> Result<(), ArchiveError> {
         .any(|path| !Path::new(path).is_absolute() || !Path::new(path).exists())
     {
         return Err(invalid_request(
-            "Shell request paths must be absolute existing items",
+            "One or more items are unavailable. Reconnect the drive or download cloud files, then try again.",
         ));
     }
     Ok(())

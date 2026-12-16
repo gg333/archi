@@ -21,6 +21,7 @@ jobs:
           components: rustfmt, clippy
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      - run: pnpm help:check
       - run: pnpm test
       - run: pnpm build
       - run: cargo fmt --check --manifest-path src-tauri/Cargo.toml

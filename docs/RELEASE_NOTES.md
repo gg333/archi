@@ -1,3 +1,22 @@
+# Archi 0.9.2 · Development preview
+
+## Open and extract
+
+- Archi can now distinguish a Finder last-used update from an edit on supported Mac volumes. Extract an unchanged ZIP immediately after opening it. A real change to an open archive requires a reload before extraction.
+- Missing-volume errors explain how to assemble a split archive. The progress announcement follows the stage of the job without reading every percentage change.
+- Cancellation and final installation now use the same lock so a late cancellation cannot promise to stop a committed operation.
+
+## Help and Finder
+
+- Press **⌘?** for searchable offline Help. **⌘/** still opens the shortcut reference. Help opens in a separate window and keeps your place in Settings or a dialog.
+- Find illustrated instructions for creating encrypted archives, batch testing, extracting, using nested archives and choosing defaults. Troubleshooting covers recovery, disk space and incompatible formats.
+- Settings → Finder checks the selected application before confirming a change. It explains per-file overrides and distinguishes a cancelled request from a timeout or missing file.
+
+## Updates
+
+- Cancel before installation begins. Archi checks package structure, expanded size and free space before replacing the app.
+- Local diagnostics record startup, update stages, window readiness and exit requests to help investigate restarts. No archive names or passwords are needed.
+
 # Archi 0.9.1 · 16 December 2026
 
 ## Finder and recent archives

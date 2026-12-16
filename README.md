@@ -115,3 +115,10 @@ source information.
 
 The Archi name, logo, and application icons are reserved brand assets of
 Nitivar. See the [brand-assets policy](BRAND_ASSETS.md).
+
+
+## Help and support
+
+Open [the user guide](docs/help/start.md) or [the troubleshooting guide](docs/help/troubleshooting.md). The 0.9.2 development build includes searchable offline Help with ⌘?.
+
+Edit Markdown topics and the navigation manifest in [docs/help](docs/help). Run `pnpm help:generate` to rebuild the static website guide and formats table, then `pnpm help:check` to verify the result. The app build generates its bundled copy from the same sources. Keep screenshots under `website/assets/help` free of personal data. See the [0.9.2 plan](docs/PLAN_0.9.2.md) and [verification record](docs/QA_0.9.2.md).

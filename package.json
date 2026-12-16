@@ -1,13 +1,15 @@
 {
   "name": "archive-app",
   "private": true,
-  "version": "0.9.1",
+  "version": "0.9.2",
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@11.1.2",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
+    "help:generate": "node scripts/help.mjs",
+    "help:check": "node scripts/help.mjs --check",
+    "dev": "node scripts/help.mjs --offline && vite",
+    "build": "node scripts/help.mjs --offline && tsc && vite build",
     "test": "vitest run",
     "preview": "vite preview",
     "bundle:macos": "pnpm notices && tauri build --bundles dmg",

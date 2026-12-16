@@ -26,7 +26,7 @@ export function PopupMenu({
 
   useEffect(() => {
     if (!open) return;
-    menu.current?.querySelector<HTMLElement>("[role='menuitem']")?.focus();
+    menu.current?.querySelector<HTMLElement>("[role='menuitem']:not(:disabled)")?.focus();
     const close = () => {
       setOpen.current(false);
       button.current?.focus();
@@ -51,7 +51,7 @@ export function PopupMenu({
   function moveFocus(event: ReactKeyboardEvent) {
     if (!menu.current || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    const items = [...menu.current.querySelectorAll<HTMLElement>("[role='menuitem']")];
+    const items = [...menu.current.querySelectorAll<HTMLElement>("[role='menuitem']:not(:disabled)")];
     if (!items.length) return;
     const current = Math.max(0, items.indexOf(document.activeElement as HTMLElement));
     const next = event.key === "Home" ? 0

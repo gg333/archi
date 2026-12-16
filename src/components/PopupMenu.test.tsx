@@ -29,3 +29,14 @@ describe("popup menu", () => {
     expect(document.activeElement).toBe(trigger);
   });
 });
+
+it("skips disabled actions while navigating with the keyboard", () => {
+  render(<PopupMenu label="Actions" open onOpenChange={() => {}} trigger="…">
+    <button role="menuitem" disabled>Unavailable</button>
+    <button role="menuitem">Show Help</button>
+    <button role="menuitem">Settings</button>
+  </PopupMenu>);
+  expect(document.activeElement).toBe(screen.getByText("Show Help"));
+  fireEvent.keyDown(document.activeElement!, {key: "ArrowUp"});
+  expect(document.activeElement).toBe(screen.getByText("Settings"));
+});

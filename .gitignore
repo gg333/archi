@@ -39,3 +39,7 @@ private/
 *.njsproj
 *.sln
 *.sw?
+
+# Offline Help built from docs/help and website illustrations
+/public/help.html
+/public/assets/help/

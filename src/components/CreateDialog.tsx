@@ -1,3 +1,4 @@
+import { HelpLink } from "./HelpLink";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { confirm, open, save } from "@tauri-apps/plugin-dialog";
 import { archiveError, outputFiles, suggestOutput, type Creation } from "../api";
@@ -126,11 +127,13 @@ export function CreateDialog({ encryptNew=false, settings, inputs, setInputs, on
         <label className="checkbox-label"><input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} />Show passwords</label>
       </div>}
       {encrypt && format === "zip" && <p className="compatibility-note">Some older ZIP tools cannot open AES-256 encrypted archives.</p>}
+      <HelpLink topic="create">Formats and passwords</HelpLink>
       <details className="create-advanced"><summary>Advanced options{volumeSize ? " · Split archive" : ""}</summary>
         <div className="form-grid">
           <label>Compression<select value={compression} onChange={(e) => setCompression(e.target.value as CompressionLevel)}>
             <option value="store">Store</option><option value="fast">Fast</option><option value="normal">Normal</option><option value="maximum">Maximum</option>
           </select></label>
+          {advanced && <HelpLink topic="split">How to use split archives</HelpLink>}
           {advanced && <label>Split into volumes<select value={volumeSize ?? ""} onChange={(e) => setVolumeSize(Number(e.target.value) || undefined)}>
             <option value="">Single archive</option><option value={10 * 1024 ** 2}>10 MiB</option><option value={100 * 1024 ** 2}>100 MiB</option>
             <option value={1024 ** 3}>1 GiB</option><option value={4 * 1024 ** 3}>4 GiB</option>

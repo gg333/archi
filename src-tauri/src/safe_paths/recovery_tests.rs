@@ -169,6 +169,21 @@ fn kill_before_and_after_commit_including_during_rollback() {
     }
 }
 #[test]
+fn interrupted_large_replacement_preserves_both_hashes_on_repeated_recovery() {
+    use sha2::{Digest, Sha256};
+    let fixture = fixture();
+    let base = fixture.path();
+    let target = base.join("target/a");
+    let source = base.join("source.zip");
+    fs::write(&target, vec![0x5a; 1024 * 1024 + 31]).unwrap();
+    let digest = |p: &Path| Sha256::digest(fs::read(p).unwrap());
+    let original = (digest(&target), digest(&source));
+    interrupt(base, "extract", "installed:1");
+    recovered(base, 1);
+    assert_eq!(original, (digest(&target), digest(&source)));
+}
+
+#[test]
 fn interrupted_edit_and_split_retirement_restore_originals() {
     for (op, stop) in [("edit", "installed:0"), ("split", "retired:1")] {
         let dir = fixture();

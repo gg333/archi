@@ -1,6 +1,6 @@
 # Archi privacy statement
 
-**Archi 0.9.1 · 16 December 2026**
+**Archi 0.9.2 · 16 December 2026**
 
 Archi is a local-first archive utility. Archive creation, listing, testing, modification, and extraction run on your Mac using the bundled 7-Zip engine.
 
@@ -31,7 +31,7 @@ Window geometry is stored in the app configuration directory. The window saves c
 
 Recent-history storage is enabled by default. Entries remain while a drive is disconnected. Remove a single shortcut on the welcome screen or clear the entire list. Finder defaults are read from macOS. Changes require your choice and apply immediately at the system level. You can disable it or select **Clear History** in Settings. Disabling history deletes the stored recent-archive file.
 
-Diagnostics contain only a timestamp, Archi version, operating system, architecture, 7-Zip version, operation category, and sanitized error code. They do not contain passwords, file contents, or archive entry lists. Logs rotate at 256 KiB and can be exported or deleted explicitly from Settings.
+Diagnostics contain only a timestamp, Archi version, operating system, architecture, 7-Zip version, operation category, and a short error or lifecycle code. They do not contain passwords, file contents, or archive entry lists. Startup, window readiness, update stages and exit requests are recorded locally. Logs rotate at 256 KiB and can be exported or deleted explicitly from Settings.
 
 ## Temporary files and Finder requests
 

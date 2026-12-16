@@ -1,0 +1,19 @@
+[
+  {"id":"start","title":"Getting started","aliases":"user guide first launch welcome tabs","related":["install","finder","extract","create","faq"]},
+  {"id":"install","title":"Install, update or uninstall","aliases":"download dmg restart upgrade remove automatic updates update failed","related":["start","recovery","support"]},
+  {"id":"finder","title":"Set ZIP defaults in Finder","aliases":"why does my zip still open in archive utility always open with error code 2 onedrive icloud services","related":["extract","install","troubleshooting"],"images":{"finder":"Finder settings showing the default app and controls for each file type"}},
+  {"id":"extract","title":"Open and extract files","aliases":"choose destination conflict replace overwrite skip browse preview search inaccessible folder","related":["batch","limits","recovery"],"images":{"extract":"Extraction options with a destination and a policy for existing files"}},
+  {"id":"batch","title":"Process several archives","aliases":"batch test retry unfinished results","related":["extract","recovery","create"],"images":{"batch":"Batch results with the outcome for each tested archive"}},
+  {"id":"create","title":"Create and encrypt archives","aliases":"compression password protected aes wrong password cannot unlock","related":["split","formats","checksums"],"images":{"create":"Creating a ZIP from a selected document","encrypt":"Encryption controls and password confirmation for an AES ZIP"}},
+  {"id":"split","title":"Open or create a split archive","aliases":"which part of a split archive should I open missing volume multipart .001 .002 numbered damaged incomplete","related":["create","checksums","troubleshooting"]},
+  {"id":"edit","title":"Edit and copy between tabs","aliases":"why can't I edit a RAR archive read only rename delete add copy to tab","related":["nested","formats","create"]},
+  {"id":"nested","title":"Browse nested archives","aliases":"archive inside another preview limit","related":["extract","edit","limits"],"images":{"nested":"A nested read-only archive open beside its parent tab"}},
+  {"id":"checksums","title":"Verify a checksum","aliases":"digest hash SHA-256 SHA-512 integrity","related":["split","batch","limits"]},
+  {"id":"limits","title":"Understand extraction limits","aliases":"why is archi asking about an extraction limit confirmation size warning disk space security privacy","related":["extract","recovery","support"]},
+  {"id":"recovery","title":"Recover interrupted work","aliases":"where are my files after an interruption interrupted extraction lost files rollback disconnected drive","related":["extract","troubleshooting","support"]},
+  {"id":"formats","title":"Supported formats","aliases":"matrix compatibility zip rar 7z tar gzip zstd","related":["create","edit","split"]},
+  {"id":"shortcuts","title":"Keyboard shortcuts","aliases":"keyboard accessibility voiceover navigation","related":["start","extract"]},
+  {"id":"faq","title":"Frequently asked questions","aliases":"faq common questions","related":["finder","edit","limits","recovery","split"]},
+  {"id":"troubleshooting","title":"Troubleshooting","aliases":"errors changed on disk reload can't open failed permissions","related":["finder","split","recovery","install","support"]},
+  {"id":"support","title":"Get support","aliases":"contact diagnostics log bug report feature request vulnerability","related":["troubleshooting","install"]}
+]

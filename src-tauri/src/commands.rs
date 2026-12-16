@@ -108,6 +108,7 @@ pub(crate) async fn open_archive(
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // Tauri command parameters are the IPC contract.
 pub(crate) async fn start_extract(
+    archives: tauri::State<'_, ArchiveStore>,
     jobs: tauri::State<'_, JobManager>,
     data: tauri::State<'_, LocalData>,
     path: String,
@@ -121,6 +122,7 @@ pub(crate) async fn start_extract(
     decisions: Option<HashMap<String, safe_paths::ConflictChoice>>,
 ) -> Result<ExtractResult, ArchiveError> {
     let jobs = jobs.inner().clone();
+    let archives = archives.inner().clone();
     let data = data.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let control = jobs.start("extract", 0)?;
@@ -129,7 +131,7 @@ pub(crate) async fn start_extract(
             let password = password.as_ref().map(|value| value.as_str());
             let archive_path = PathBuf::from(&path);
             let mut destination_path = PathBuf::from(&destination);
-            let source_version = crate::browser::fingerprint(&archive_path)?;
+            let source_version = archives.extraction_version(&archive_path)?;
             let engine = data.engine_path();
             let listing = jobs::run_inspect(&control, engine, &archive_path, password)?;
             let archive_entries = listing.entries;
@@ -168,7 +170,7 @@ pub(crate) async fn start_extract(
                     (!allow_unbounded).then_some(max_expanded_bytes),
                 )?;
             }
-            if crate::browser::fingerprint(&archive_path)? != source_version {
+            if !crate::browser::fingerprint(&archive_path)?.matches(source_version) {
                 return Err(safe_paths::archive_changed());
             }
             let CommitSummary {
@@ -314,6 +316,7 @@ pub(crate) async fn prepare_archive_selection(
     let payload = directory.path().join("items");
     fs::create_dir(&payload).map_err(|e| ArchiveError::new("staging_failed", e.to_string()))?;
     let result = start_extract(
+        app.state::<ArchiveStore>(),
         jobs,
         data,
         path,
@@ -393,7 +396,7 @@ fn hash_file(file: &Path, control: &jobs::JobControl) -> Result<[String; 2], Arc
     };
     let mut input = fs::File::open(file).map_err(read_error)?;
     let meta = input.metadata().map_err(read_error)?;
-    if !meta.is_file() || safe_paths::rewrite_fingerprint(&meta) != version {
+    if !meta.is_file() || safe_paths::rewrite_fingerprint(&meta) != version.strict {
         return Err(safe_paths::archive_changed());
     }
     control.set_total_bytes(meta.len());
@@ -411,7 +414,7 @@ fn hash_file(file: &Path, control: &jobs::JobControl) -> Result<[String; 2], Arc
         long.update(&buffer[..len]);
         done += len as u64;
     }
-    if crate::browser::fingerprint(file)? != version || done != meta.len() {
+    if !crate::browser::fingerprint(file)?.matches(version) || done != meta.len() {
         return Err(safe_paths::archive_changed());
     }
     Ok([hex_digest(&short.finalize()), hex_digest(&long.finalize())])
@@ -978,11 +981,54 @@ pub(crate) async fn archive_folders(
 }
 
 #[tauri::command]
-pub(crate) fn archive_changed(
+pub(crate) async fn archive_changed(
     archives: tauri::State<'_, ArchiveStore>,
     path: String,
 ) -> Result<bool, ArchiveError> {
-    archives.changed(&path)
+    let archives = archives.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || archives.changed(&path))
+        .await
+        .map_err(task_error)?
+}
+
+#[tauri::command]
+pub(crate) async fn open_help(app: tauri::AppHandle, topic: String) -> Result<(), ArchiveError> {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    // Only a short, inert fragment can be passed into the bundled guide.
+    if topic.is_empty()
+        || topic.len() > 48
+        || !topic.bytes().all(|c| c.is_ascii_lowercase() || c == b'-')
+    {
+        return Err(ArchiveError::new(
+            "invalid_topic",
+            "Choose an Archi Help topic.",
+        ));
+    }
+    let failed = |_: tauri::Error| {
+        ArchiveError::new(
+            "help_failed",
+            "Could not open Archi Help. Try the Help menu again.",
+        )
+    };
+    if let Some(window) = app.get_webview_window("help") {
+        window.unminimize().map_err(failed)?;
+        window.show().map_err(failed)?;
+        window
+            .eval(format!("location.hash='{topic}'"))
+            .map_err(failed)?;
+        return window.set_focus().map_err(failed);
+    }
+    WebviewWindowBuilder::new(&app, "help", WebviewUrl::App("help.html".into()))
+        .initialization_script(format!("window.initialHelpTopic='{topic}'"))
+        .title("Archi Help")
+        .inner_size(880., 650.)
+        .min_inner_size(520., 400.)
+        .center()
+        .focused(true)
+        .build()
+        .map_err(failed)?
+        .set_focus()
+        .map_err(failed)
 }
 
 #[tauri::command]

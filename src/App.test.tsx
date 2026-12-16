@@ -8,7 +8,7 @@ import App from "./App";
 import {SettingsHost} from "./components/SettingsHost";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "0.9.1" }));
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "0.9.2" }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ setTitle: async () => {}, close:async()=>{} }) }));
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }) }));
@@ -398,4 +398,55 @@ it("clears an outdated install offer after a failed recheck",async()=>{
   fireEvent.click(screen.getByText("Check for Updates"));
   await screen.findByText("Offline");
   expect(screen.queryByText("Install 0.9.2 and Restart")).toBeNull();
+});
+
+it("opens contextual Help without submitting or losing a creation draft", async () => {
+  render(<App/>);
+  fireEvent.click(await screen.findByText("New Archive…"));
+  fireEvent.click(screen.getByLabelText("Encrypt archive"));
+  const password = screen.getByLabelText("Password") as HTMLInputElement;
+  fireEvent.change(password, {target:{value:"example"}});
+  fireEvent.click(screen.getByText("Formats and passwords"));
+  expect(calls("open_help")).toEqual([{topic:"create"}]);
+  expect(password.value).toEqual("example");
+  expect(calls("create_archive")).toHaveLength(0);
+});
+
+it("opens the Finder guide without requesting a default change", async () => {
+  render(<SettingsHost/>);
+  fireEvent.click(await screen.findByRole("button",{name:"Finder"}));
+  fireEvent.click(screen.getByText("ZIP still opens in Archive Utility?"));
+  expect(calls("open_help")).toEqual([{topic:"finder"}]);
+  expect(calls("use_for_type")).toHaveLength(0);
+});
+
+it("keeps a real archive change visible and offers reload during extraction", async () => {
+  queue("open");
+  render(<App/>);
+  await screen.findByText("file.txt");
+  command.mockImplementation(async cmd => {
+    if (cmd==="start_extract") throw {code:"archive_changed",message:"The source was replaced."};
+    if (cmd==="take_shell_requests") return [];
+    return responses[cmd];
+  });
+  fireEvent.keyDown(window,{metaKey:true,key:"e"});
+  await screen.findByRole("button",{name:"Reload"});
+  expect(screen.getByText("Archive changed on disk")).toBeTruthy();
+  expect(calls("start_extract")).toHaveLength(1);
+});
+
+it("does not report Finder success on an unconfirmed change",async()=>{
+  responses.shell_integration_status={available:true,providerRegistered:true,serviceActions:5,documentExtensions:1,
+    handlers:{zip:{name:"Archive Utility",canChange:true}}};
+  command.mockImplementation(async cmd => {
+    if(cmd==="use_for_type") throw {code:"association_timeout",message:"Check the pending macOS prompt."};
+    return responses[cmd];
+  });
+  vi.mocked(confirm).mockResolvedValueOnce(true);
+  render(<SettingsHost/>);
+  fireEvent.click(await screen.findByRole("button",{name:"Finder"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Use Archi for .zip"}));
+  await screen.findByText("Check the pending macOS prompt.");
+  expect(screen.queryByText(/Confirmed\. Archi/)).toBeNull();
+  expect(screen.getByText("Archive Utility")).toBeTruthy();
 });

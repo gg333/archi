@@ -214,6 +214,7 @@ export function KeyboardHelp({ close }: { close: () => void }) {
           "Next or previous tab": "⌃Tab / ⇧⌃Tab",
           "Close tab": "⌘W",
           Settings: "⌘,",
+          "Archi Help": "⌘?",
           "Keyboard shortcuts": "⌘/",
         }).map(([title, key]) => (
           <div key={title}>

@@ -313,3 +313,20 @@ select:focus-visible {
 .associations tbody th { position:static; background:transparent; }
 .associations td:nth-child(2) { white-space:normal; }
 .associations thead th { text-transform:none; letter-spacing:normal; }
+
+button.help-link {
+  padding: 3px 4px;
+  min-width: 0;
+  width: fit-content;
+  text-align: left;
+  background: transparent;
+  color: var(--accent, #1670c5);
+  border: none;
+  box-shadow: none;
+  font-size: 12px;
+  white-space: normal;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button.help-link:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.recovery-banner p, .error-banner p, .preferences-pane [role=alert] { overflow-wrap: anywhere; }

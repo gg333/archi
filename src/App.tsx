@@ -1,3 +1,4 @@
+import { HelpLink, helpTopic } from "./components/HelpLink";
 import { openFinderPreferences, forgetRecent, recoveryStatus, type RecoveryReport, archiveChecksum, prepareNested, discardTemporaryCopy, openPreferences } from "./api";
 import type { Decisions, FileConflict } from "./types";
 import { usePreferences, readPreferences, Divider, useUpdates } from "./components/Preferences";
@@ -127,6 +128,12 @@ function App() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [lastSelected, setLastSelected] = useState<string | null>(null);
   const [archiveNeedsPassword, setArchiveNeedsPassword] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      void recordDiagnostic("lifecycle", "main_ready").catch(() => undefined);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const [archiveOutdated, setArchiveOutdated] = useState(false);
   const [monitorChanges, setMonitorChanges] = useState(true);
   const [error, setError] = useState<ArchiveError | null>(null);
@@ -386,13 +393,15 @@ function App() {
   useEffect(() => {
     if (!archive || busy || archiveOutdated || !monitorChanges) return;
     let active = true;
+    let timer: number | undefined;
     const check = async () => {
       try { if (await archiveChanged(archive.path) && active) { setArchiveOutdated(true); setArchive({ ...archive, canModify: false }); } }
       catch (caught) { if (active) { setArchiveOutdated(true); setError(archiveError(caught)); } }
+      // Never pile up filesystem checks while a removable or cloud drive stalls.
+      if (active) timer = window.setTimeout(check, 3000);
     };
     void check();
-    const timer = window.setInterval(check, 3000);
-    return () => { active = false; window.clearInterval(timer); };
+    return () => { active = false; window.clearTimeout(timer); };
   }, [archive, busy, archiveOutdated, monitorChanges]);
 
   useEffect(() => {
@@ -1110,9 +1119,17 @@ function App() {
       return "done";
     } catch (caught) {
       const failure = archiveError(caught);
+      if (failure.code === "archive_changed" && archivePath === archive?.path) {
+        setArchiveOutdated(true);
+        setArchive(current => current && ({ ...current, canModify: false }));
+        if (shellBatch.current) shellBatch.current.lastFailure = failure.message;
+        setStatus("Reload the archive and select the items again.");
+        clearPasswordPrompt();
+        return "failed";
+      }
       if (failure.code === "cancelled") { setStatus("Extraction cancelled. No destination files were changed."); clearPasswordPrompt(); return "cancelled"; }
       else if (!allowUnbounded && (failure.code === "expansion_limit_exceeded" || failure.code === "expansion_size_unknown")) {
-        if (await confirm(`${failure.message}\n\nContinue this extraction anyway?`, { title: "Extraction size warning", kind: "warning" })) {
+        if (await confirm(`${failure.message}\n\nOnly continue if you trust the source and have enough free space. Cancel to review Extraction limits in Archi Help. Continue this extraction?`, { title: "Extraction size warning", kind: "warning" })) {
           return await runExtraction(archivePath, destination, paths, reveal, suppliedPassword, true, policy, enclose, decisions);
         }
         setStatus("Extraction cancelled."); clearPasswordPrompt();
@@ -1501,6 +1518,7 @@ function App() {
       <div>
         <strong>{recovery.pending.length ? "Recovery needs your attention" : "Recovery complete"}</strong>
         {recovery.rolledBack > 0 && <p>Archi undid {recovery.rolledBack} interrupted {recovery.rolledBack === 1 ? "operation" : "operations"}. Check the destination before starting again.</p>}
+        <HelpLink topic="recovery">Find and recover files</HelpLink>
         {recovery.pending.map((detail, index) => <p key={index}>{detail}</p>)}
       </div>
       {recovery.pending.length > 0
@@ -1520,8 +1538,8 @@ function App() {
         <span title={row.detail}>{row.detail}</span>
         {!busy&&!passwordAction&&row.state!=="Done"&&<button aria-label={"Retry "+leafName(row.path)} onClick={()=>void startBatch(results.kind,[row.path],results.destination,false,results.rows)}>Retry</button>}{row.output && <button onClick={() => void openDestination(row.output!).catch(caught => setError(archiveError(caught)))}>Show Folder</button>}</div>)}
     </section>}
-    {error && <section className="error-banner" role="alert"><div><strong>{errorTitle(error.code)}</strong><p>{error.message}</p></div><button className="icon-button" onClick={() => setError(null)} aria-label="Dismiss error"><Icon name="close" /></button></section>}
-    {archiveOutdated && archive && <section className="change-banner" role="alert"><div><strong>Archive changed on disk</strong><p>Reload to browse the current file. Editing is disabled until you reload.</p></div><div className="header-actions"><button onClick={() => { setArchiveOutdated(false); setMonitorChanges(false); }}>Keep browsing</button><button className="primary-button" onClick={() => void loadArchive(archive.path)}>Reload</button></div></section>}
+    {error && <section className="error-banner" role="alert"><div><strong>{errorTitle(error.code)}</strong><p>{error.message}</p><HelpLink topic={helpTopic(error.code)}>Troubleshoot this issue</HelpLink></div><button className="icon-button" onClick={() => setError(null)} aria-label="Dismiss error"><Icon name="close" /></button></section>}
+    {archiveOutdated && archive && <section className="change-banner" role="alert"><div><strong>Archive changed on disk</strong><p>Reload to browse the current file. Reload before extracting or editing.</p></div><div className="header-actions"><button onClick={() => { setArchiveOutdated(false); setMonitorChanges(false); }}>Keep browsing</button><button className="primary-button" onClick={() => void loadArchive(archive.path)}>Reload</button></div></section>}
     {job && (operation !== "opening" || job.elapsedMs >= OPENING_SHELF_DELAY_MS) && <JobShelf job={job} onCancel={() => void requestCancellation()} />}
   </>;
   // A right-click on a selected row acts on the whole selection, as in Finder.
@@ -1531,6 +1549,7 @@ function App() {
     <main className={`app-shell${dragActive ? " drag-active" : ""}`}>
       {!archive && <header className="welcome-toolbar" data-tauri-drag-region>
         <div className="welcome-title" data-tauri-drag-region><strong>Archi</strong></div>
+        <HelpLink topic="start">Archi Help</HelpLink>
         <button disabled={busy} onClick={()=>setShortcutHelp(true)} title="Keyboard shortcuts (⌘/)">Shortcuts</button>
         <button disabled={busy} onClick={()=>openSettings()}>Settings…</button>
       </header>}
@@ -1582,6 +1601,7 @@ function App() {
                 <button role="menuitem" disabled={busy} onClick={() => { setMoreOpen(false); void requestTest(); }}>Test Archive</button>
                 <button role="menuitem" disabled={busy} onClick={()=>{setMoreOpen(false);void showChecksums();}}>Checksums…</button>
                 {targets.length>0&&selected.size>0&&<button role="menuitem" disabled={busy} onClick={()=>{setMoreOpen(false);setTransfer({paths:extractPaths});}}>Copy to Tab…</button>}
+                {!archive.canModify && <HelpLink onChoose={() => setMoreOpen(false)} topic={archive.nested ? "nested" : "edit"}>Why is editing unavailable?</HelpLink>}
                 <button role="menuitem" onClick={()=>{setMoreOpen(false);setShortcutHelp(true);}}>Keyboard Shortcuts</button>
                 <button role="menuitem" onClick={() => { setMoreOpen(false); layout.customize(); }}>Customize Columns…</button>
                 {archive.canModify && selected.size === 1 && selectedEntries.length === 1 && <button role="menuitem" onClick={() => { setMoreOpen(false); requestRename(selectedEntries[0]); }}>Rename…</button>}
@@ -1847,6 +1867,7 @@ function formatModified(value: string | null, withSeconds = false) {
   return `${date.toLocaleDateString(undefined, { dateStyle: "medium" })}, ${date.toLocaleTimeString(undefined, { timeStyle: withSeconds ? "medium" : "short" })}`;
 }
 const errorTitles: Record<string, string> = {
+  missing_volume: "A part of this archive is missing",
   damaged_archive: "The archive is damaged",
   invalid_archive: "Not a supported archive",
   unsupported_method: "Unsupported compression or encryption",

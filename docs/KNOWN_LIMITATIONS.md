@@ -1,4 +1,4 @@
-# Archi 0.9.1 known limitations
+# Archi 0.9.2 known limitations
 
 ## Platform and distribution
 
@@ -20,6 +20,11 @@
 - Some recognized formats and compression/encryption methods remain engine-dependent. See [Supported formats](SUPPORTED_FORMATS.md).
 
 ## Tabs and Finder
+
+- Finder’s Always Open With choice applies to one item. Use Settings → Finder or Get Info → Change All for the type. Individual overrides and cloud file availability may still affect a particular ZIP.
+- On macOS volumes that report a write generation, Archi distinguishes Finder metadata changes from content edits. Other volumes retain conservative timestamp checks. If the source changes, reload and reselect entries before extracting.
+- Cancelling an update before installation can require waiting for the download to finish. Installation itself cannot be cancelled.
+
 
 - Each tab holds its own entry index in memory. Closing unused tabs releases those indexes.
 - Row drags copy to Finder. Use Copy to Tab for transfers to open writable ZIP or 7z archives. Transfers create temporary files, respect the extraction limit and leave the original archive intact.

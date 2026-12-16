@@ -1845,6 +1845,8 @@ fn classify_failure_parts(status: &ExitStatus, stdout: &str, stderr: &str) -> Ar
         || normalized.contains("can not open encrypted archive")
     {
         "password_required"
+    } else if normalized.contains("missing volume") || normalized.contains("can not find volume") {
+        "missing_volume"
     } else if normalized.contains("unsupported method") {
         "unsupported_method"
     } else if normalized.contains("unexpected end")
@@ -1865,6 +1867,7 @@ fn classify_failure_parts(status: &ExitStatus, stdout: &str, stderr: &str) -> Ar
     let message = match code {
         "password_required" => "This archive requires a password.".to_string(),
         "wrong_password" => "The archive password is incorrect.".to_string(),
+        "missing_volume" => "Put every numbered part in one folder and open the first volume. Download any missing parts before retrying.".to_string(),
         "damaged_archive" => "The archive is damaged or incomplete.".to_string(),
         "invalid_archive" => "The selected file is not a supported archive.".to_string(),
         "unsupported_method" => {
@@ -2517,6 +2520,7 @@ mod tests {
             .status()
             .unwrap();
         for (message, expected) in [
+            ("Missing volume : report.7z.002", "missing_volume"),
             ("Unexpected end of data", "damaged_archive"),
             ("Wrong password", "wrong_password"),
             ("Enter password", "password_required"),

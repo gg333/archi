@@ -1,8 +1,9 @@
+import { HelpLink } from "./HelpLink";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createFormats } from "./CreateDialog";
 import type { Settings, ShellIntegrationStatus } from "../types";
 import { confirm } from "@tauri-apps/plugin-dialog";
-import { jobStatus, useForType, archiveError, checkUpdate, installUpdate } from "../api";
+import { cancelJob, jobStatus, useForType, archiveError, checkUpdate, installUpdate } from "../api";
 
 export const defaults = {
   startup: "welcome",
@@ -167,6 +168,7 @@ export function useUpdates(auto: boolean, idle: boolean) {
   const [available, setAvailable] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [checking, setChecking] = useState(false);
+  const [download, setDownload] = useState<number | null>(null);
   const [installing, setInstalling] = useState(false);
   useEffect(()=>{
     if (!installing) return;
@@ -174,7 +176,9 @@ export function useUpdates(auto: boolean, idle: boolean) {
     const timer=setInterval(()=>{
       void jobStatus().then(job=>{
         if (!live || job?.operation!=="update") return;
-        if (job.phase==="finishing") setNotice("Installing the verified update. Archi will restart…");
+        setDownload(job.cancellable ? job.id : null);
+        if (job.phase==="cancelling") setNotice("Stopping before installation. Waiting for the download to finish…");
+        else if (job.phase==="finishing") setNotice("Installing the verified update. Archi will restart…");
         else if (job.totalBytes>0) setNotice(job.percent>=99 ? "Finishing download and verifying the signature…" : "Downloading update · "+job.percent+"%");
       }).catch(()=>{ /* installation reports errors separately */ });
     },500);
@@ -233,11 +237,19 @@ export function useUpdates(auto: boolean, idle: boolean) {
       await installUpdate(available);
     } catch (e) {
       setNotice(archiveError(e).message);
+      setDownload(null);
+      setAvailable(null);
       setInstalling(false);
       active.current = false;
     }
   }
-  return { check, install, available, notice, checking, installing };
+  async function stop() {
+    if (download === null) return;
+    try {
+      if (await cancelJob(download)) setNotice("Stopping before installation…");
+    } catch (e) { setNotice(archiveError(e).message); }
+  }
+  return { check, install, available, notice, checking, installing, stop, download };
 }
 
 interface Props {
@@ -412,6 +424,7 @@ export function SettingsWindow(props: Props) {
       <>
         {toggle("Keep recent archive history", s.historyEnabled, (historyEnabled) => change({ historyEnabled }))}
         <div>{button("Clear History (" + props.recentCount + ")…", props.clearHistory, !props.recentCount)}</div>
+        <HelpLink topic="limits">How extraction limits protect your Mac</HelpLink>
         {limit("Warn before extracting more than", "maxExpandedBytes", [1024, 10240, 102400, 1048576])}
         {limit("Preview and nested archive limit", "maxPreviewBytes", [10, 100, 500, 1024])}
         <p>
@@ -432,7 +445,9 @@ export function SettingsWindow(props: Props) {
           {button("Check for Updates", u.check, u.checking || u.installing)}{" "}
           {u.available && button("Install " + u.available + " and Restart", u.install, u.checking || u.installing)}
         </div>
+        {u.installing && u.download != null && button("Cancel Update", u.stop)}
         <p role="status">{u.notice}</p>
+        <HelpLink topic="install">Update or reinstall Archi</HelpLink>
       </>
     ),
     Advanced: (
@@ -503,7 +518,7 @@ function Associations({integration, refresh}: Pick<Props, "integration" | "refre
         title: "Use Archi for ." + ext + " files?", okLabel: "Use Archi",
       })) return;
       await useForType(ext);
-      setNotice("macOS accepted the request. Refresh Status if the change takes a moment.");
+      setNotice("Confirmed. Archi is the default for ." + ext + " files.");
     } catch (error) {
       setNotice(archiveError(error).message);
     } finally {
@@ -515,7 +530,8 @@ function Associations({integration, refresh}: Pick<Props, "integration" | "refre
     <div className="association-heading"><strong>Default applications</strong>
       <button type="button" disabled={!!working} onClick={refresh}>Refresh Status</button></div>
     {rows.some(([,app]) => app.otherCopy) && <p role="alert">Finder points to another copy of Archi. Keep one copy in Applications and select it below.</p>}
-    <p>Changes apply immediately, even if you cancel Settings. For other types, select a file in Finder, press ⌘I, choose Archi under Open with and click Change All.</p>
+    <p>These defaults apply immediately to all files of a type. Finder’s Always Open With overrides the default for just one file. To change the type in Finder, use Get Info → Open with → Change All.</p>
+    <HelpLink topic="finder">ZIP still opens in Archive Utility?</HelpLink>
     {notice && <p role="status">{notice}</p>}
     {rows.length > 0 && <table className="associations" aria-label="Default applications">
       <thead><tr><th>Format</th><th>Opens with</th><th>Action</th></tr></thead>
