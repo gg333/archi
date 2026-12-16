@@ -876,8 +876,11 @@ pub(crate) fn job_status(
 }
 
 #[tauri::command]
-pub(crate) fn cancel_job(jobs: tauri::State<'_, JobManager>) -> Result<bool, ArchiveError> {
-    jobs.cancel()
+pub(crate) fn cancel_job(
+    jobs: tauri::State<'_, JobManager>,
+    id: u64,
+) -> Result<bool, ArchiveError> {
+    jobs.cancel_matching(Some(id))
 }
 
 #[tauri::command]
@@ -986,6 +989,7 @@ pub(crate) fn archive_changed(
 pub(crate) async fn open_preferences(
     app: tauri::AppHandle,
     updates: bool,
+    finder: Option<bool>,
 ) -> Result<(), ArchiveError> {
     use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder};
     let failed = |error: tauri::Error| {
@@ -1000,6 +1004,8 @@ pub(crate) async fn open_preferences(
         existing.set_focus().map_err(failed)?;
         if updates {
             existing.emit("preferences-updates", ()).map_err(failed)?;
+        } else if finder == Some(true) {
+            existing.emit("preferences-finder", ()).map_err(failed)?;
         }
         return Ok(());
     }
@@ -1010,6 +1016,8 @@ pub(crate) async fn open_preferences(
             .min_inner_size(620., 405.)
             .initialization_script(if updates {
                 "window.__ARCHI_UPDATES__ = true;"
+            } else if finder == Some(true) {
+                "window.__ARCHI_FINDER__ = true;"
             } else {
                 ""
             })
@@ -1134,10 +1142,39 @@ pub(crate) fn take_shell_rejections(requests: tauri::State<'_, ShellRequestStore
 }
 
 #[tauri::command]
-pub(crate) fn shell_integration_status(
+pub(crate) fn forget_recent(
+    data: tauri::State<'_, LocalData>,
+    path: String,
+) -> Result<Vec<String>, ArchiveError> {
+    data.forget_recent(&path)
+}
+
+#[tauri::command]
+pub(crate) async fn use_for_type(
+    window: tauri::WebviewWindow,
     requests: tauri::State<'_, ShellRequestStore>,
-) -> ShellIntegrationStatus {
-    requests.status()
+    extension: String,
+) -> Result<(), ArchiveError> {
+    if window.label() != "preferences" {
+        return Err(ArchiveError::new(
+            "association_unavailable",
+            "Open Finder settings first.",
+        ));
+    }
+    let store = requests.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || store.use_for_type(extension))
+        .await
+        .map_err(task_error)?
+}
+
+#[tauri::command]
+pub(crate) async fn shell_integration_status(
+    requests: tauri::State<'_, ShellRequestStore>,
+) -> Result<ShellIntegrationStatus, ArchiveError> {
+    let store = requests.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || store.status())
+        .await
+        .map_err(task_error)
 }
 
 #[tauri::command]

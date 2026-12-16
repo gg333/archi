@@ -150,13 +150,46 @@ void archive_app_free_string(char *value) {
   free(value);
 }
 
-// Read Launch Services defaults without requesting or changing associations.
-bool archi_is_default_handler(const char *extension) {
+// Query the actual handler URL so another copy with the same bundle ID
+// can be distinguished from the running app.
+char *archi_handler_info(const char *extension) {
   @autoreleasepool {
     UTType *type = [UTType typeWithFilenameExtension:[NSString stringWithUTF8String:extension]];
-    if (!type) return false;
-    NSURL *app = [NSWorkspace.sharedWorkspace URLForApplicationToOpenContentType:type];
-    if (!app) return false;
-    return [[[NSBundle bundleWithURL:app] bundleIdentifier] isEqualToString:NSBundle.mainBundle.bundleIdentifier];
+    NSWorkspace *ws = NSWorkspace.sharedWorkspace;
+    NSURL *app = type ? [ws URLForApplicationToOpenContentType:type] : nil;
+    NSBundle *ours = NSBundle.mainBundle;
+    BOOL sameID = app && [[[NSBundle bundleWithURL:app] bundleIdentifier] isEqual:ours.bundleIdentifier];
+    BOOL current = sameID && [app.URLByResolvingSymlinksInPath isEqual:ours.bundleURL.URLByResolvingSymlinksInPath];
+    BOOL specific = type && type.declared && ![type isEqual:UTTypeArchive] && ![type isEqual:UTTypeData];
+    NSDictionary *info = @{
+      @"name": app ? [NSFileManager.defaultManager displayNameAtPath:app.path] : @"No default",
+      @"current": @(current), @"otherCopy": (sameID && !current) ? @YES : @NO,
+      @"canChange": (specific && [ours.bundlePath isEqualToString:@"/Applications/Archi.app"]) ? @YES : @NO
+    };
+    NSData *json = [NSJSONSerialization dataWithJSONObject:info options:0 error:nil];
+    if (!json) return NULL;
+    return strdup([[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding].UTF8String);
+  }
+}
+
+// Called only from a blocking worker. Keep the UI thread available for
+// the macOS permission sheet and its asynchronous completion.
+bool archi_use_for_type(const char *extension) {
+  @autoreleasepool {
+    if (NSThread.isMainThread) return false;
+    UTType *type = [UTType typeWithFilenameExtension:[NSString stringWithUTF8String:extension]];
+    NSBundle *ours = NSBundle.mainBundle;
+    if (!type.declared || [type isEqual:UTTypeArchive] || [type isEqual:UTTypeData] ||
+        ![ours.bundlePath isEqualToString:@"/Applications/Archi.app"]) return false;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    __block BOOL success = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [NSWorkspace.sharedWorkspace setDefaultApplicationAtURL:ours.bundleURL toOpenContentType:type
+        completionHandler:^(NSError *error) {
+          success = error == nil;
+          dispatch_semaphore_signal(done);
+        }];
+    });
+    return dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 90 * NSEC_PER_SEC)) == 0 && success;
   }
 }

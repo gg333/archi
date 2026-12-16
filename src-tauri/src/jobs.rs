@@ -81,6 +81,7 @@ impl Drop for JobControl {
 #[derive(Default)]
 struct Progress {
     percent: u8,
+    measured: Option<u64>,
     total_bytes: u64,
     current_entry: Option<String>,
     warning_count: usize,
@@ -176,11 +177,17 @@ impl JobManager {
     }
 
     pub(crate) fn cancel(&self) -> Result<bool, ArchiveError> {
+        self.cancel_matching(None)
+    }
+
+    pub(crate) fn cancel_matching(&self, expected: Option<u64>) -> Result<bool, ArchiveError> {
         let current = self.current.lock().map_err(lock_error)?.clone();
         let Some(control) = current else {
             return Ok(false);
         };
-        if control.phase.load(Ordering::SeqCst) >= COMMITTING {
+        if expected.is_some_and(|id| id != control.id)
+            || control.phase.load(Ordering::SeqCst) >= COMMITTING
+        {
             return Ok(false);
         }
         control.cancel_requested.store(true, Ordering::SeqCst);
@@ -214,6 +221,7 @@ impl JobControl {
         self.phase.store(STARTING, Ordering::SeqCst);
         if let Ok(mut progress) = self.progress.lock() {
             progress.percent = 0;
+            progress.measured = None;
             progress.current_entry = None;
             progress.quiet = false;
         }
@@ -236,6 +244,10 @@ impl JobControl {
             return Err(cancelled_error());
         }
         let mut progress = self.progress.lock().map_err(lock_error)?;
+        let _ = self
+            .phase
+            .compare_exchange(STARTING, RUNNING, Ordering::SeqCst, Ordering::SeqCst);
+        progress.measured = Some(processed);
         progress.percent = processed
             .saturating_mul(100)
             .checked_div(progress.total_bytes)
@@ -338,7 +350,9 @@ impl JobControl {
     fn snapshot(&self) -> Result<JobSnapshot, ArchiveError> {
         let progress = self.progress.lock().map_err(lock_error)?;
         let elapsed_ms = elapsed_ms(self.started);
-        let processed_bytes = progress.total_bytes.saturating_mul(progress.percent as u64) / 100;
+        let processed_bytes = progress
+            .measured
+            .unwrap_or_else(|| progress.total_bytes.saturating_mul(progress.percent as u64) / 100);
         let phase = self.phase.load(Ordering::SeqCst);
         Ok(JobSnapshot {
             id: self.id,
@@ -784,6 +798,29 @@ mod tests {
         }));
         assert!(result.is_err());
         assert!(manager.begin("test", 0).is_ok());
+    }
+
+    #[test]
+    fn measured_progress_is_not_rounded_down_to_a_whole_percent() {
+        let manager = JobManager::default();
+        let job = manager.start("checksum", 10000).unwrap();
+        job.update_processed(19).unwrap();
+        let status = job.snapshot().unwrap();
+        assert_eq!(status.processed_bytes, 19);
+        assert_eq!(status.phase, "running");
+    }
+
+    #[test]
+    fn delayed_cancel_cannot_stop_the_next_job() {
+        let manager = JobManager::default();
+        let old = manager.start("extract", 0).unwrap();
+        let old_id = old.id;
+        drop(old);
+        let next = manager.start("extract", 0).unwrap();
+        assert!(!manager.cancel_matching(Some(old_id)).unwrap());
+        assert!(!next.cancelled());
+        next.begin_commit().unwrap();
+        assert!(!manager.cancel_matching(Some(next.id)).unwrap());
     }
 
     #[test]

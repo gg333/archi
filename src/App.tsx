@@ -1,4 +1,4 @@
-import { recoveryStatus, type RecoveryReport, archiveChecksum, prepareNested, discardTemporaryCopy, openPreferences } from "./api";
+import { openFinderPreferences, forgetRecent, recoveryStatus, type RecoveryReport, archiveChecksum, prepareNested, discardTemporaryCopy, openPreferences } from "./api";
 import type { Decisions, FileConflict } from "./types";
 import { usePreferences, readPreferences, Divider, useUpdates } from "./components/Preferences";
 import { ChecksumDialog, TransferDialog, ConflictReview, KeyboardHelp } from "./components/ReviewDialogs";
@@ -461,12 +461,12 @@ function App() {
         else if (commentOpen) setCommentOpen(false);
         else if (extractDialog) setExtractDialog(null);
         else if (createOpen && !busy) dismissCreate();
-        else if (passwordAction) cancelPasswordPrompt();
+        else if (passwordAction && !busy) cancelPasswordPrompt();
         else if (job?.cancellable) void requestCancellation();
         return;
       }
       const dialogOpen = anyDialogOpen;
-      if (event.key === " " && !modifier && archive && !busy && !dialogOpen && selected.size === 1 && selectedEntries.length === 1 && !selectedEntries[0].isDirectory && !isTypingTarget(event.target)) {
+      if (event.key === " " && !(event.target instanceof Element && event.target.closest("button,select,a,[role=button],[role=menuitem]")) && !modifier && archive && !busy && !dialogOpen && selected.size === 1 && selectedEntries.length === 1 && !selectedEntries[0].isDirectory && !isTypingTarget(event.target)) {
         event.preventDefault();
         void requestEntryOpen(selectedEntries[0], true);
         return;
@@ -814,7 +814,11 @@ function App() {
         forgetPassword(path);
         setPasswordError(suppliedPassword === undefined ? null : failure.message);
         setPasswordAction({ kind: "open", path }); setStatus(suppliedPassword === undefined ? "Password required to open archive." : "The password was not accepted. Try again.");
-      } else { setError(failure); setStatus("Could not open archive."); }
+      } else {
+        setError(recents.includes(path) && ["archive_not_found","archive_unavailable","file_not_found","drive_missing"].includes(failure.code)
+          ? {...failure,message:leafName(path)+" is unavailable. Reconnect the drive, use Open Archive to locate the file, or remove it from Recent."} : failure);
+        setStatus("Could not open archive.");
+      }
       if (isPasswordError(failure)) return "password";
       clearPasswordPrompt();
       if (shellBatch.current) shellBatch.current.lastFailure = failure.message;
@@ -1379,15 +1383,26 @@ function App() {
   async function refreshRecents() {
     try { setRecents(await recentArchives()); } catch { /* archive opening remains available */ }
   }
+  async function removeRecent(path:string) {
+    try {
+      setRecents(await forgetRecent(path));
+      setStatus(leafName(path) + " removed from Recent. The file is unchanged.");
+    } catch (e) { setError(archiveError(e)); }
+  }
   async function clearHistory() {
     if (!await confirm("Clear recent archive history?", { title: "Clear recent archives", kind: "warning" })) return;
     try { await clearRecentArchives(); setRecents([]); setStatus("Recent archive history cleared."); }
     catch (caught) { setError(archiveError(caught)); }
   }
   async function requestCancellation() {
-    if (await confirm("Cancel the active archive operation?", { title: "Cancel operation", kind: "warning" })) await cancelOperation();
+    if (!job?.cancellable) return;
+    try {
+      if (await confirm("Stop this operation? Completed archives in the batch will be kept.", {
+        title: "Cancel operation", kind: "warning", okLabel:"Stop Operation", cancelLabel:"Keep Working",
+      }) && await cancelJob(job.id)) setStatus("Cancelling archive operation…");
+    }
+    catch(e){setError(archiveError(e));}
   }
-  async function cancelOperation() { if (await cancelJob()) setStatus("Cancelling archive operation…"); }
   async function notifyCompletion(title: string, body: string) {
     if (settings.notifications && await notificationPermission()) sendNotification({ title, body });
   }
@@ -1653,9 +1668,12 @@ function App() {
           </div>
           <button className="batch-action" disabled={busy} onClick={() => void chooseBatch()}>Batch Extract or Test…</button>
           <p className="drop-hint">Drop an archive to open it, or files and folders to compress</p>
+          {recents.length === 0 && <button className="batch-action" disabled={busy} onClick={() => void openFinderPreferences().catch(e=>setError(archiveError(e)))}>Set up Finder and default apps…</button>}
           {settings.historyEnabled && recents.length > 0 && <div className="welcome-recents">
             <div className="recent-heading"><h3>Recent</h3><button disabled={busy} onClick={()=>void clearHistory()}>Clear History…</button></div>
-            <div className="recent-list">{recents.map((path) => <button key={path} onClick={() => void loadArchive(path)} disabled={busy} title={path}><Icon name="archive" /><span className="recent-copy"><strong>{leafName(path)}</strong><small>{parentPath(path)}</small></span></button>)}</div>
+            <div className="recent-list">{recents.map((path) => <div className="recent-row" key={path}><button onClick={() => void loadArchive(path)} disabled={busy} title={path}><Icon name="archive" /><span className="recent-copy"><strong>{leafName(path)}</strong><small>{parentPath(path)}</small></span></button>
+              <button disabled={busy} title="Remove from Recent" aria-label={"Remove " + path + " from Recent"} onClick={()=>void removeRecent(path)}><Icon name="close"/></button>
+            </div>)}</div>
           </div>}
         </div>
         <div className="empty-status"><span role="status">{status}</span> {destinationButton}</div>

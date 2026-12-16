@@ -33,6 +33,7 @@ export function SettingsHost() {
   const [count, setCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
+  const [finderPage, setFinderPage] = useState((window as Window & { __ARCHI_FINDER__?: boolean }).__ARCHI_FINDER__ ? 1 : 0);
   const [updatesPage, setUpdatesPage] = useState(0);
   const updates = useUpdates(false, false);
   const layout = useColumns("name", false, () => {});
@@ -62,8 +63,10 @@ export function SettingsHost() {
     refresh();
     refreshCount();
     if ((window as Window & { __ARCHI_UPDATES__?: boolean }).__ARCHI_UPDATES__) check();
+    const finder = listen("preferences-finder", () => {setFinderPage(n=>n+1);refresh();});
     const listener = listen("preferences-updates", check);
     return () => {
+      void finder.then(dispose=>dispose());
       void listener.then((dispose) => dispose());
     };
   }, []);
@@ -161,7 +164,7 @@ export function SettingsHost() {
         recentCount={count}
         error={error}
         status={status}
-        showUpdates={updatesPage}
+        showUpdates={updatesPage} showFinder={finderPage}
         updates={updates}
         close={close}
         save={submit}

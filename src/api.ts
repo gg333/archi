@@ -198,6 +198,9 @@ export function entryIcons(keys: string[]): Promise<Record<string, string>> {
   return invoke("entry_icons", { keys });
 }
 
+export const openFinderPreferences = () => invoke<void>("open_preferences", {updates:false, finder:true});
+export const useForType = (extension:string) => invoke<void>("use_for_type", {extension});
+export const forgetRecent = (path:string) => invoke<string[]>("forget_recent", {path});
 export const openPreferences=(updates=false)=>invoke<void>("open_preferences",{updates});
 
 export function getSettings(): Promise<Settings> {
@@ -236,8 +239,8 @@ export function openDestination(path: string): Promise<void> {
   return invoke("open_destination", { path });
 }
 
-export function cancelJob(): Promise<boolean> {
-  return invoke("cancel_job");
+export function cancelJob(id:number): Promise<boolean> {
+  return invoke("cancel_job", {id});
 }
 
 export function setMenuEnabled(items: Record<string, boolean>): Promise<void> {

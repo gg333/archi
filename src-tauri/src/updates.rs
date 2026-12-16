@@ -59,8 +59,18 @@ pub(crate) async fn install_update(
         })?;
     update.timeout = Some(Duration::from_secs(180));
     // download() checks the embedded public key before returning any bytes.
+    let mut received = 0u64;
     let bytes = update
-        .download(|_, _| {}, || {})
+        .download(
+            |chunk, total| {
+                if let Some(total) = total {
+                    job.set_total_bytes(total);
+                }
+                received = received.saturating_add(chunk as u64);
+                let _ = job.update_processed(received);
+            },
+            || {},
+        )
         .await
         .map_err(update_error)?;
     verify_bundle(&bytes, &version)?;

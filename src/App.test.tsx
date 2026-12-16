@@ -8,7 +8,7 @@ import App from "./App";
 import {SettingsHost} from "./components/SettingsHost";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "0.9.0" }));
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "0.9.1" }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ setTitle: async () => {}, close:async()=>{} }) }));
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }) }));
@@ -56,9 +56,9 @@ describe("Archi workflows", () => {
       expect(screen.getByRole("heading",{name:new RegExp(name)})).toBeTruthy();
     }
     expect(calls("check_update")).toHaveLength(0);
-    responses.check_update="0.9.1";
+    responses.check_update="0.9.2";
     fireEvent.click(screen.getByText("Check for Updates"));
-    await screen.findByText("Archi 0.9.1 is available.");
+    await screen.findByText("Archi 0.9.2 is available.");
     expect(calls("install_update")).toHaveLength(0);
     fireEvent.click(screen.getByText("Cancel"));
     expect(calls("save_settings")).toHaveLength(0);
@@ -351,4 +351,51 @@ it("explains interrupted writes and lets a reconnected volume recover", async ()
   expect(screen.queryByText("Reconnect the original drive.")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
   expect(screen.queryByText("Recovery complete")).toBeNull();
+});
+
+it("keeps unavailable archives visible and removes one without clearing history", async()=>{
+  responses.recent_archives=[path,"/Volumes/Offline/other.zip"];
+  responses.forget_recent=[path];
+  render(<App/>);
+  fireEvent.click(await screen.findByRole("button",{name:"Remove /Volumes/Offline/other.zip from Recent"}));
+  await waitFor(()=>expect(screen.queryByText("other.zip")).toBeNull());
+  expect(screen.getByText("quarter.v2.tar.gz")).toBeTruthy();
+  expect(calls("clear_recent_archives")).toHaveLength(0);
+});
+
+it("shows the actual Finder handler and changes only a confirmed format",async()=>{
+  responses.shell_integration_status={available:true,providerRegistered:true,serviceActions:5,documentExtensions:2,
+    handlers:{zip:{name:"Archive Utility",canChange:true},rar:{name:"Archi",current:true}}};
+  render(<SettingsHost/>);
+  fireEvent.click(await screen.findByRole("button",{name:"Finder"}));
+  expect(await screen.findByText("Archive Utility")).toBeTruthy();
+  expect(screen.queryByRole("button",{name:"Use Archi for .rar"})).toBeNull();
+  const button=screen.getByRole("button",{name:"Use Archi for .zip"});
+  vi.mocked(confirm).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  fireEvent.click(button);
+  await waitFor(()=>expect(button).toHaveProperty("disabled",false));
+  expect(calls("use_for_type")).toHaveLength(0);
+  fireEvent.click(button);
+  await waitFor(()=>expect(calls("use_for_type")).toEqual([{extension:"zip"}]));
+});
+
+it("offers Finder setup on a fresh profile",async()=>{
+  render(<App/>);
+  fireEvent.click(await screen.findByText("Set up Finder and default apps…"));
+  expect(calls("open_preferences")).toEqual([{updates:false,finder:true}]);
+});
+
+it("clears an outdated install offer after a failed recheck",async()=>{
+  responses.check_update="0.9.2";
+  render(<SettingsHost/>);
+  fireEvent.click(await screen.findByRole("button",{name:"Updates"}));
+  fireEvent.click(screen.getByText("Check for Updates"));
+  await screen.findByText("Install 0.9.2 and Restart");
+  command.mockImplementation(async cmd=>{
+    if(cmd==="check_update")throw {code:"update_failed",message:"Offline"};
+    return responses[cmd];
+  });
+  fireEvent.click(screen.getByText("Check for Updates"));
+  await screen.findByText("Offline");
+  expect(screen.queryByText("Install 0.9.2 and Restart")).toBeNull();
 });

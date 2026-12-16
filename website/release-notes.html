@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Archi release notes · 0.9.0 for Mac</title>
-  <meta name="description" content="Download and verify Archi 0.9.0 for macOS. Explore restart recovery, nested archives, checksums, redesigned Settings and signed updates.">
+  <title>Archi release notes · 0.9.1 for Mac</title>
+  <meta name="description" content="Download and verify Archi 0.9.1 for macOS. Manage Finder defaults, keep recent archives across drive disconnections and track progress more easily.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#17191d" media="(prefers-color-scheme: dark)">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="canonical" href="https://gg333.github.io/archi/release-notes.html">
-  <link rel="stylesheet" href="assets/styles.css?v=09">
+  <link rel="stylesheet" href="assets/styles.css?v=091">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -30,7 +30,7 @@
         <a href="https://github.com/gg333/archi">GitHub</a>
       </nav>
       <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation menu"><span></span><span></span><span></span></button>
-      <a class="button button-primary header-download" href="https://github.com/gg333/archi/releases/download/v0.9.0/Archi_0.9.0_universal.dmg" data-download-link>Download</a>
+      <a class="button button-primary header-download" href="https://github.com/gg333/archi/releases/download/v0.9.1/Archi_0.9.1_universal.dmg" data-download-link>Download</a>
     </div>
   </header>
 
@@ -42,31 +42,30 @@
           Back to the Archi site
         </a>
         <h1>Archi release notes</h1>
-        <p class="doc-meta"><a href="#stable">Current release · 0.9.0</a> &nbsp; / &nbsp; <a href="#verify">Verify download</a> &nbsp; / &nbsp; <a href="#previous">Previous releases</a></p>
+        <p class="doc-meta"><a href="#stable">Current release · 0.9.1</a> &nbsp; / &nbsp; <a href="#verify">Verify download</a> &nbsp; / &nbsp; <a href="#previous">Previous releases</a></p>
       </header>
 
       <article class="doc-body">
-        <h2 id="stable">Archi 0.9.0 · 16 December 2026</h2>
+        <h2 id="stable">Archi 0.9.1 · 16 December 2026</h2>
         <p>One universal disk image for Apple Silicon and Intel Macs running macOS 13 or later. Quit Archi, open the DMG and drag Archi into Applications. Choose Replace to upgrade.</p>
-        <p><a class="button button-primary" href="https://github.com/gg333/archi/releases/download/v0.9.0/Archi_0.9.0_universal.dmg" data-download-link>Download Archi 0.9.0</a></p>
+        <p><a class="button button-primary" href="https://github.com/gg333/archi/releases/download/v0.9.1/Archi_0.9.1_universal.dmg" data-download-link>Download Archi 0.9.1</a></p>
         <h2>What’s new</h2>
         <ul>
-          <li><strong>Recovery.</strong> Failed installations roll back. Archi checks interrupted extractions, archive creation and edits at launch. Reconnect a missing disk and choose Retry Recovery.</li>
-          <li><strong>Nested archives.</strong> Open an archive inside another in a read-only tab. Use Copy to Tab to transfer items to an editable ZIP or 7z archive.</li>
-          <li><strong>File comparisons.</strong> Review sizes and dates side by side. Choose Replace, Skip or Keep Both individually or apply a decision to the remaining conflicts.</li>
-          <li><strong>Checksums.</strong> Press ⇧⌘K to calculate SHA-256 or SHA-512 and compare it with a trusted digest.</li>
-          <li><strong>Batch results.</strong> Stop after the current archive, reveal completed output or retry just the unfinished items.</li>
-          <li><strong>Mac preferences.</strong> Press ⌘, to open the new Settings window. Customize the theme, row spacing, sidebar, Inspector and startup behavior. Archi remembers your layout.</li>
-          <li><strong>Signed updates.</strong> Check manually or enable daily checks in Settings. Archi asks before installation and verifies the update signature.</li>
+          <li><strong>Finder defaults.</strong> See the app associated with each archive format, identify another Archi copy and request changes one type at a time. The welcome screen links directly to Finder setup when Recent is empty.</li>
+          <li><strong>Recent archives.</strong> Keep shortcuts across drive disconnections. Remove a single item without deleting its file or clearing the list.</li>
+          <li><strong>Safer cancellation.</strong> A delayed confirmation cannot cancel the next job in a batch. The progress panel explains when to keep a drive connected.</li>
+          <li><strong>Keyboard and accessibility.</strong> Retry a password with the field selected. Use Home, End and Enter to adjust or reset pane widths. Reduced motion preferences are respected.</li>
+          <li><strong>Signed updates.</strong> New confirmation and download progress feedback apply to updates started from 0.9.1. Failed rechecks clear obsolete installation offers.</li>
         </ul>
-        <p>Upgrading from 0.8.0 or earlier? Use the DMG for this upgrade. Future updates can be installed from Archi.</p>
+        <p>On 0.9.0, choose Archi → Check for Updates. From earlier versions, download the DMG.</p>
         <h2 id="verify">Verify your download</h2>
         <p>Apple accepted both the app and the disk image for notarization. Both carry stapled tickets and Developer ID signatures. The release checks cover Gatekeeper, the bundled 7-Zip engine, both processor architectures, the startup files and all five Finder Services registrations.</p>
         <p>To check the downloaded file, run this command in Terminal and compare the result with the SHA-256 below.</p>
-        <p><code>shasum -a 256 ~/Downloads/Archi_0.9.0_universal.dmg</code></p>
-        <p>SHA-256<br><code>970619b034b8074e0ff947f37e5e9a8be222415cdcffcfd769ffb1fa41c0218d</code></p>
-        <p><a href="https://github.com/gg333/archi/releases/tag/v0.9.0">GitHub release and checksums</a> · <a href="https://github.com/gg333/archi/blob/v0.9.0/docs/KNOWN_LIMITATIONS.md">Known limitations</a></p>
+        <p><code>shasum -a 256 ~/Downloads/Archi_0.9.1_universal.dmg</code></p>
+        <p>SHA-256<br><code>d984cb5e70f6e8a86e82407e3b91fd393668acb1a8e870ef9243bb41779058b6</code></p>
+        <p><a href="https://github.com/gg333/archi/releases/tag/v0.9.1">GitHub release and checksums</a> · <a href="https://github.com/gg333/archi/blob/v0.9.1/docs/KNOWN_LIMITATIONS.md">Known limitations</a></p>
         <h2 id="previous">Previous releases</h2>
+        <p><a href="https://github.com/gg333/archi/releases/tag/v0.9.0">Archi 0.9.0</a> introduced restart recovery, file comparisons, nested browsing, cross-tab copies, checksums and signed updates.</p>
         <p><a href="https://github.com/gg333/archi/releases/tag/v0.8.0">Archi 0.8.0</a> added archive tabs, batch extraction and testing, advanced search, drag to Finder and the Inspector.</p>
         <p><a href="https://github.com/gg333/archi/releases/tag/v0.6.1">Archi 0.6.1</a> fixed the compression ratio display for files that grew during compression. The 0.6 series added direct browsing of compressed TAR archives and improved handling of links.</p>
         <p><a href="https://github.com/gg333/archi/releases">All releases on GitHub</a></p>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 export function Modal({
   children,
@@ -15,11 +15,12 @@ export function Modal({
   const close = useRef(onClose);
   close.current = onClose;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialog.current?.showModal();
+    const element=dialog.current;
+    element?.showModal();
     return () => {
-      dialog.current?.close();
+      element?.close();
       previous?.focus();
     };
   }, []);

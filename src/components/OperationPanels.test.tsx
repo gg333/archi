@@ -49,3 +49,13 @@ describe("operation panels", () => {
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 });
+
+it("announces safe finishing without a stale percentage or cancel action", () => {
+  const job: JobSnapshot = { id: 4, operation:"extract", phase:"finishing", percent:100,
+    processedBytes:128,totalBytes:128,elapsedMs:5000,bytesPerSecond:25,
+    currentEntry:"stale.txt",warningCount:0,cancellable:false };
+  render(<JobShelf job={job} onCancel={vi.fn()}/>);
+  expect(screen.getByText(/Keep the drive connected/)).toBeTruthy();
+  expect(screen.queryByText("stale.txt")).toBeNull();
+  expect(screen.getByRole("progressbar").hasAttribute("value")).toBe(false);
+});

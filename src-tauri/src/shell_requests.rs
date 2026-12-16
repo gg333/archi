@@ -59,6 +59,7 @@ pub(crate) struct ShellIntegrationStatus {
     document_extensions: usize,
     service_actions: usize,
     default_extensions: Vec<String>,
+    handlers: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Clone)]
@@ -171,6 +172,7 @@ impl ShellRequestStore {
             service_actions: 0,
             document_extensions: 0,
             default_extensions: vec![],
+            handlers: Default::default(),
         };
         if let Some(info) = std::env::current_exe()
             .ok()
@@ -183,17 +185,64 @@ impl ShellRequestStore {
             #[cfg(target_os = "macos")]
             for ext in extensions {
                 unsafe extern "C" {
-                    fn archi_is_default_handler(extension: *const std::ffi::c_char) -> bool;
+                    fn archi_handler_info(
+                        extension: *const std::ffi::c_char,
+                    ) -> *mut std::ffi::c_char;
+                    fn archive_app_free_string(value: *mut std::ffi::c_char);
                 }
                 if let Ok(name) = std::ffi::CString::new(ext) {
-                    // SAFETY: the workspace query reads this NUL-terminated extension synchronously.
-                    if unsafe { archi_is_default_handler(name.as_ptr()) } {
-                        result.default_extensions.push(ext.to_owned());
+                    // SAFETY: the extension lives through this synchronous call.
+                    let raw = unsafe { archi_handler_info(name.as_ptr()) };
+                    if raw.is_null() {
+                        continue;
+                    }
+                    // SAFETY: the bridge returns an owned, NUL-terminated strdup.
+                    let info = unsafe {
+                        let info = serde_json::from_slice::<serde_json::Value>(
+                            std::ffi::CStr::from_ptr(raw).to_bytes(),
+                        );
+                        archive_app_free_string(raw);
+                        info
+                    };
+                    if let Ok(info) = info {
+                        if info["current"] == true {
+                            result.default_extensions.push(ext.to_owned());
+                        }
+                        result.handlers.insert(ext.to_owned(), info);
                     }
                 }
             }
         }
         result
+    }
+
+    pub(crate) fn use_for_type(&self, extension: String) -> Result<(), ArchiveError> {
+        let unavailable = || {
+            ArchiveError::new("association_unavailable","Open Archi from Applications and select a supported file type. You can also use Get Info in Finder.")
+        };
+        if !self
+            .status()
+            .handlers
+            .get(&extension)
+            .is_some_and(|h| h["canChange"] == true)
+        {
+            return Err(unavailable());
+        }
+        #[cfg(target_os = "macos")]
+        {
+            unsafe extern "C" {
+                fn archi_use_for_type(extension: *const std::ffi::c_char) -> bool;
+            }
+            let name = std::ffi::CString::new(extension).map_err(|_| unavailable())?;
+            // SAFETY: the bridge copies the extension before dispatching to AppKit.
+            if unsafe { archi_use_for_type(name.as_ptr()) } {
+                return Ok(());
+            }
+        }
+        Err(ArchiveError::new(
+            "association_declined",
+            "macOS did not confirm the change. Refresh Status or use Get Info in Finder.",
+        ))
     }
 
     fn consume_file(&self, path: &Path) -> Result<ShellRequest, ArchiveError> {

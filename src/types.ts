@@ -142,5 +142,6 @@ export interface ShellIntegrationStatus {
   providerRegistered: boolean;
   documentExtensions: number;
   defaultExtensions?: string[];
+  handlers?: Record<string, { name: string; current: boolean; otherCopy: boolean; canChange: boolean }>;
   serviceActions: number;
 }

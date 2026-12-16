@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createFormats } from "./CreateDialog";
 import type { Settings, ShellIntegrationStatus } from "../types";
-import { archiveError, checkUpdate, installUpdate } from "../api";
+import { confirm } from "@tauri-apps/plugin-dialog";
+import { jobStatus, useForType, archiveError, checkUpdate, installUpdate } from "../api";
 
 export const defaults = {
   startup: "welcome",
@@ -99,7 +100,8 @@ export function Divider({
       aria-valuemin={160}
       aria-valuemax={340}
       aria-valuenow={width}
-      title="Drag or use arrow keys to resize. Double-click to reset."
+      aria-valuetext={width + " pixels"}
+      title="Drag or use arrow keys to resize. Double-click or press Enter to reset."
       onDoubleClick={() => resize(defaults[side])}
       onPointerDown={(event) => {
         origin.current = { x: event.clientX, width };
@@ -110,7 +112,10 @@ export function Divider({
           resize(clamp(origin.current.width + direction * (event.clientX - origin.current.x)));
       }}
       onKeyDown={(event) => {
-        if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
+        if (["Home","End","Enter"].includes(event.key)) {
+          event.preventDefault();
+          resize(event.key==="Home" ? 160 : event.key==="End" ? 340 : defaults[side]);
+        } else if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
           event.preventDefault();
           resize(clamp(width + direction * (event.key === "ArrowLeft" ? -10 : 10)));
         }
@@ -163,6 +168,18 @@ export function useUpdates(auto: boolean, idle: boolean) {
   const [notice, setNotice] = useState("");
   const [checking, setChecking] = useState(false);
   const [installing, setInstalling] = useState(false);
+  useEffect(()=>{
+    if (!installing) return;
+    let live=true;
+    const timer=setInterval(()=>{
+      void jobStatus().then(job=>{
+        if (!live || job?.operation!=="update") return;
+        if (job.phase==="finishing") setNotice("Installing the verified update. Archi will restart…");
+        else if (job.totalBytes>0) setNotice(job.percent>=99 ? "Finishing download and verifying the signature…" : "Downloading update · "+job.percent+"%");
+      }).catch(()=>{ /* installation reports errors separately */ });
+    },500);
+    return ()=>{live=false;clearInterval(timer);};
+  },[installing]);
   const active = useRef(false);
   const checked = useRef(0);
   async function check() {
@@ -181,6 +198,7 @@ export function useUpdates(auto: boolean, idle: boolean) {
         /* session only */
       }
     } catch (e) {
+      setAvailable(null);
       setNotice(archiveError(e).message);
     } finally {
       active.current = false;
@@ -205,6 +223,10 @@ export function useUpdates(auto: boolean, idle: boolean) {
   async function install() {
     if (!available || active.current) return;
     active.current = true;
+    if (!await confirm("Archi will close all tabs and restart. Save any changes to Settings first.", {title:"Install Archi " + available + "?", okLabel:"Install and Restart"}).catch(()=>false)) {
+      active.current = false;
+      return;
+    }
     setInstalling(true);
     setNotice("Downloading and verifying the signed update…");
     try {
@@ -230,6 +252,7 @@ interface Props {
   recentCount: number;
   updates: ReturnType<typeof useUpdates>;
   showUpdates: number;
+  showFinder: number;
   close: () => void;
   save: (event: FormEvent) => void;
   chooseFolder: () => void;
@@ -246,6 +269,9 @@ export function SettingsWindow(props: Props) {
   useEffect(() => {
     if (props.showUpdates) setSection("Updates");
   }, [props.showUpdates]);
+  useEffect(() => {
+    if (props.showFinder) setSection("Finder");
+  }, [props.showFinder]);
   const change = (values: Partial<Settings>) => props.setSettings({ ...s, ...values });
   const prefer = (values: Partial<Preferences>) => props.setPrefs({ ...p, ...values });
   const button = (text: string, run: () => void, disabled = false) => (
@@ -358,19 +384,7 @@ export function SettingsWindow(props: Props) {
               : "Services are unavailable. Check that Archi is in Applications."}
         </p>
         <p>Enable actions in System Settings → Keyboard → Keyboard Shortcuts → Services.</p>
-        <strong>File associations</strong>
-        {integration?.defaultExtensions && (
-          <p>
-            {integration.defaultExtensions.length
-              ? "Archi is the default for " + integration.defaultExtensions.join(", ") + "."
-              : "Archi is not the default for any of its listed file types."}
-          </p>
-        )}
-        <p>
-          In Finder, select an archive and press ⌘I. Under Open with, choose Archi and click Change All for that
-          file type.
-        </p>
-        <div>{button("Refresh Status", props.refresh)}</div>
+        <Associations integration={integration} refresh={props.refresh} />
       </>
     ),
     Appearance: (
@@ -461,7 +475,7 @@ export function SettingsWindow(props: Props) {
           <h2 id="settings-title">
             Settings <span> / {section}</span>
           </h2>
-          <section key={section}>{pages[section]}</section>
+          <section key={section} aria-label={section + " settings"}>{pages[section]}</section>
           {props.error ? <p role="alert">{props.error}</p> : props.status && <p role="status">{props.status}</p>}
           <footer>
             <button type="button" disabled={u.installing} onClick={props.close}>
@@ -475,4 +489,42 @@ export function SettingsWindow(props: Props) {
       </form>
     </main>
   );
+}
+
+function Associations({integration, refresh}: Pick<Props, "integration" | "refresh">) {
+  const [working, setWorking] = useState("");
+  const [notice, setNotice] = useState("");
+  const rows = Object.entries(integration?.handlers ?? {});
+  async function choose(ext: string, previous: string) {
+    setWorking(ext);
+    setNotice("");
+    try {
+      if (!await confirm("Currently opened by " + previous + ". This changes the default in macOS immediately, including other extensions of the same file type.", {
+        title: "Use Archi for ." + ext + " files?", okLabel: "Use Archi",
+      })) return;
+      await useForType(ext);
+      setNotice("macOS accepted the request. Refresh Status if the change takes a moment.");
+    } catch (error) {
+      setNotice(archiveError(error).message);
+    } finally {
+      refresh();
+      setWorking("");
+    }
+  }
+  return <>
+    <div className="association-heading"><strong>Default applications</strong>
+      <button type="button" disabled={!!working} onClick={refresh}>Refresh Status</button></div>
+    {rows.some(([,app]) => app.otherCopy) && <p role="alert">Finder points to another copy of Archi. Keep one copy in Applications and select it below.</p>}
+    <p>Changes apply immediately, even if you cancel Settings. For other types, select a file in Finder, press ⌘I, choose Archi under Open with and click Change All.</p>
+    {notice && <p role="status">{notice}</p>}
+    {rows.length > 0 && <table className="associations" aria-label="Default applications">
+      <thead><tr><th>Format</th><th>Opens with</th><th>Action</th></tr></thead>
+      <tbody>{rows.map(([ext,app]) => <tr key={ext}>
+        <th scope="row">.{ext}</th><td>{app.otherCopy ? "Archi (other copy)" : app.name}</td>
+        <td>{app.current ? "Default" : app.canChange ?
+          <button type="button" disabled={!!working} aria-label={"Use Archi for ." + ext}
+            onClick={()=>void choose(ext,app.name)}>{working===ext ? "Waiting…" : "Use Archi…"}</button> : "Use Finder"}</td>
+      </tr>)}</tbody>
+    </table>}
+  </>;
 }

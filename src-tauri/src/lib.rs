@@ -606,6 +606,8 @@ pub fn run() {
             commands::take_shell_requests,
             commands::take_shell_rejections,
             commands::shell_integration_status,
+            commands::use_for_type,
+            commands::forget_recent,
             commands::suggest_output,
             commands::output_files,
             commands::default_zip_output,

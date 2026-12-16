@@ -250,6 +250,17 @@ impl LocalData {
         write_json(&self.0.directory, "recent-archives.json", &recents)
     }
 
+    pub(crate) fn forget_recent(&self, path: &str) -> Result<Vec<String>, ArchiveError> {
+        let _guard = self.0.lock.lock().map_err(lock_error)?;
+        if !self.load_locked()?.history_enabled {
+            return Ok(vec![]);
+        }
+        let mut recents = read_recents(&self.0.directory)?;
+        recents.retain(|p| p != path);
+        write_json(&self.0.directory, "recent-archives.json", &recents)?;
+        Ok(recents)
+    }
+
     pub(crate) fn clear_recent_archives(&self) -> Result<(), ArchiveError> {
         let _guard = self.0.lock.lock().map_err(lock_error)?;
         remove_if_exists(&self.0.directory.join("recent-archives.json"))
@@ -404,10 +415,9 @@ fn read_recents(directory: &Path) -> Result<Vec<String>, ArchiveError> {
             "Recent archive history is invalid",
         ));
     }
-    Ok(recents
-        .into_iter()
-        .filter(|value| Path::new(value).is_file())
-        .collect())
+    // A disconnected volume does not invalidate history. Avoid probing
+    // network paths on the UI thread or forgetting them on the next open.
+    Ok(recents)
 }
 
 fn remove_if_exists(path: &Path) -> Result<(), ArchiveError> {
@@ -567,6 +577,23 @@ mod tests {
                 .max_preview_bytes,
             DEFAULT_PREVIEW_BYTES
         );
+    }
+
+    #[test]
+    fn disconnected_recents_survive_until_explicitly_removed() {
+        let directory = tempfile::tempdir().unwrap();
+        let data = data(directory.path().to_owned());
+        let first = directory.path().join("offline.zip");
+        let second = directory.path().join("other.zip");
+        fs::write(&first, "sample").unwrap();
+        data.record_recent(&first).unwrap();
+        let saved = data.recent_archives().unwrap().remove(0);
+        fs::remove_file(first).unwrap();
+        fs::write(&second, "ok").unwrap();
+        data.record_recent(&second).unwrap();
+        assert_eq!(data.recent_archives().unwrap()[1], saved);
+        assert_eq!(data.forget_recent(&saved).unwrap().len(), 1);
+        assert_eq!(fs::read(second).unwrap(), b"ok");
     }
 
     #[test]

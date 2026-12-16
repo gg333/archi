@@ -1,3 +1,25 @@
+# Archi 0.9.1 · 16 December 2026
+
+## Finder and recent archives
+
+- Open **Settings → Finder** to see which application opens each type. Choose **Use Archi** for an individual format and confirm the change. macOS may group several extensions into one type. Use Finder’s Get Info panel for types that require manual setup.
+- If another copy of Archi handles a format, Settings identifies it. A new setup shortcut appears on the welcome screen when Recent is empty.
+- Keep recent archives listed when a drive is disconnected. Remove a single shortcut without deleting its archive. History no longer checks every network path on startup.
+
+## Stability and interaction
+
+- A cancellation confirmation applies only to the operation that displayed it. If a batch advances while you decide, the next archive continues.
+- Progress distinguishes cleanup and final installation from ordinary processing. Keep the destination connected until installation finishes.
+- Password retries select the previous entry for replacement. Keyboard focus returns when dialogs close, and Space activates focused buttons without triggering Quick Look.
+- Use the arrow keys on a pane divider to resize it, Home or End for the limits, and Enter to reset it. Screen readers announce widths in pixels. Reduced motion preferences are respected.
+- Updates started from 0.9.1 show a restart confirmation and download progress. A failed recheck clears stale installation offers.
+
+## Installation
+
+On 0.9.0, choose **Archi → Check for Updates**. On older versions, quit Archi, open the universal DMG and drag Archi into Applications. Choose Replace if prompted. Requires macOS 13 or later on Apple Silicon or Intel.
+
+---
+
 # Archi 0.9.0 · 16 December 2026
 
 [Development verification and outstanding release checks](QA_0.9.0.md)

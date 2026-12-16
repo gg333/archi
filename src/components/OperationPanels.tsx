@@ -1,21 +1,23 @@
-import type { FormEventHandler } from "react";
+import { useEffect, useRef, type FormEventHandler } from "react";
 import type { ConflictPolicy, JobSnapshot } from "../types";
 import { Modal } from "./Modal";
 
 export function JobShelf({ job, onCancel }: { job: JobSnapshot; onCancel: () => void }) {
   // Listing an archive reports no percentage, and some extractions have no total to measure against.
-  const indeterminate = job.percent === 0 && (job.operation === "open" || job.totalBytes === 0);
+  const finishing = job.phase === "finishing";
+  const cancelling = job.phase === "cancelling";
+  const indeterminate = finishing || cancelling || job.totalBytes === 0 || (job.percent === 0 && job.operation === "open");
   const title = {open:"Opening",extract:"Extracting",create:"Creating",modify:"Saving",test:"Testing",checksum:"Calculating checksums",update:"Updating"}[job.operation];
   const secondsLeft=job.phase==="running" && job.bytesPerSecond>0 && job.elapsedMs>2000
     ? Math.ceil((job.totalBytes-job.processedBytes)/job.bytesPerSecond) : 0;
   return (
     <section className="job-shelf" aria-label={`${job.operation} progress`}>
       <div className="job-heading" aria-live="polite"><strong>{title} · {capitalize(job.phase)}</strong>{!indeterminate && <span>{job.percent}%</span>}</div>
-      {indeterminate ? <progress aria-label="Working" /> : <progress aria-label={title} max="100" value={job.percent}>{job.percent}%</progress>}
+      {indeterminate ? <progress aria-label={title + " · " + job.phase} /> : <progress aria-label={title} max="100" value={job.percent}>{job.percent}%</progress>}
       <div className="job-details">
-        <span>{job.currentEntry ?? (indeterminate ? "Reading the archive…" : `${formatBytes(job.processedBytes)} of ${formatBytes(job.totalBytes)}`)}</span>
+        <span>{cancelling ? "Stopping and cleaning up temporary files…" : finishing ? "Finishing safely. Keep the drive connected." : job.currentEntry ?? (indeterminate ? "Working…" : `${formatBytes(job.processedBytes)} of ${formatBytes(job.totalBytes)}`)}</span>
         <span>{secondsLeft>0&&"About "+formatDuration(secondsLeft*1000)+" left · "}{formatDuration(job.elapsedMs)}{indeterminate ? "" : ` · ${formatBytes(job.bytesPerSecond)}/s`}{job.warningCount ? ` · ${job.warningCount} ${job.warningCount === 1 ? "warning" : "warnings"}` : ""}</span>
-        {job.cancellable && <button className="cancel-button" onClick={onCancel}>Cancel</button>}
+        {job.cancellable && !finishing && !cancelling && <button className="cancel-button" onClick={onCancel}>Cancel</button>}
       </div>
     </section>
   );
@@ -80,15 +82,22 @@ export function PasswordDialog({
   onClose: () => void;
   onSubmit: FormEventHandler<HTMLFormElement>;
 }) {
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (error && !busy) {
+      field.current?.focus();
+      field.current?.select();
+    }
+  }, [error, busy]);
   return (
-    <Modal className="password-dialog" labelledBy="password-title" onClose={onClose}>
+    <Modal className="password-dialog" labelledBy="password-title" onClose={() => { if (!busy) onClose(); }}>
       <form className="modal-form" onSubmit={onSubmit}>
         <h2 id="password-title">Archive password</h2>
         <p>Enter the password for {archiveName}.</p>
-        {error && <p className="inline-error" role="alert">{error}</p>}
-        <label>Password<input autoFocus type={showPassword ? "text" : "password"} value={password} onChange={(event) => onPasswordChange(event.target.value)} autoComplete="off" /></label>
-        <label className="checkbox-label"><input type="checkbox" checked={showPassword} onChange={(event) => onShowPasswordChange(event.target.checked)} />Show password</label>
-        <div className="modal-actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit" disabled={!password || busy}>Continue</button></div>
+        {error && <p id="password-error" className="inline-error" role="alert">{error}</p>}
+        <label>Password<input ref={field} disabled={busy} aria-invalid={!!error} aria-describedby={error ? "password-error" : undefined} autoFocus type={showPassword ? "text" : "password"} value={password} onChange={(event) => onPasswordChange(event.target.value)} autoComplete="off" /></label>
+        <label className="checkbox-label"><input type="checkbox" disabled={busy} checked={showPassword} onChange={(event) => onShowPasswordChange(event.target.checked)} />Show password</label>
+        <div className="modal-actions"><button type="button" onClick={onClose} disabled={busy}>Cancel</button><button className="primary-button" type="submit" disabled={!password || busy}>{busy ? "Checking…" : "Continue"}</button></div>
       </form>
     </Modal>
   );
