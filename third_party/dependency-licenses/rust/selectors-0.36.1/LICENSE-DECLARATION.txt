@@ -1,3 +1,0 @@
-selectors 0.36.1
-License declared by package manifest: MPL-2.0
-Source: https://github.com/servo/stylo

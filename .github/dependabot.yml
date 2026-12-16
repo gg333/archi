@@ -2,6 +2,13 @@ version: 2
 updates:
   - package-ecosystem: npm
     directory: /
+    groups:
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react"
+          - "@types/react-dom"
     schedule:
       interval: weekly
 

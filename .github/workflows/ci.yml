@@ -23,7 +23,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm help:check
       - run: pnpm test
-      - run: pnpm build
+      # Runs the frontend build and checks the Rust/JS plugin pairs before compilation.
+      - run: pnpm tauri build --debug --no-bundle --ci
       - run: cargo fmt --check --manifest-path src-tauri/Cargo.toml
       - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
