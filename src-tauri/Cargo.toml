@@ -30,7 +30,7 @@ tar = "=0.4.47"
 tauri-plugin-window-state = "=2.4.1"
 sha2 = "=0.11.0"
 fs2 = "=0.4.3"
-tauri = { version = "=2.11.5", features = [] }
+tauri = { version = "=2.11.6", features = [] }
 tauri-plugin-dialog = "=2.7.3"
 tauri-plugin-notification = "=2.4.0"
 tauri-plugin-drag = "=2.1.1"
