@@ -43,7 +43,7 @@ zstd = "=0.14.3"
 
 [dev-dependencies]
 base64 = "=0.22.1"
-minisign-verify = "=0.2.5"
+minisign-verify = "=0.3.2"
 
 [patch.crates-io]
 # Tauri's GTK3 stack still requires glib 0.18. This local copy backports

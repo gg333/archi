@@ -56,7 +56,7 @@ dependencies = [
  "flate2",
  "fs2",
  "libc",
- "minisign-verify",
+ "minisign-verify 0.3.2",
  "plist",
  "serde",
  "serde_json",
@@ -2327,6 +2327,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "22f9645cb765ea72b8111f36c522475d2daa0d22c957a9826437e97534bc4e9e"
 
 [[package]]
+name = "minisign-verify"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "beec7eed7f5c4e28fcd0d431e33deda1cc005573e05cf652d00039e7a8877075"
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4285,7 +4291,7 @@ dependencies = [
  "http",
  "infer 0.19.0",
  "log",
- "minisign-verify",
+ "minisign-verify 0.2.5",
  "osakit",
  "percent-encoding",
  "reqwest",
