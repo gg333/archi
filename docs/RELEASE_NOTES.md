@@ -1,4 +1,4 @@
-# Archi 0.9.2 · Development preview
+# Archi 0.9.2 · 17 December 2026
 
 ## Open and extract
 

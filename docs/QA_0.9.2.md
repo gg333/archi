@@ -2,7 +2,17 @@
 
 16 December 2026 · Development checkout on top of 180a8a7 · Apple Silicon · macOS 27.0
 
-**Decision — hold public release.** The [plan](PLAN_0.9.2.md) calls for additional hardware, independent walkthroughs and repeat upgrades. This report separates evidence from the development Mac from the remaining [release checks](RELEASE_CHECKLIST.md).
+**17 December 2026 · Release approved with outstanding checks.** The [release build](https://github.com/gg333/archi/commit/63deaa3bfc9071caa8c9be4368a58007cb0f1847) passed [CI](https://github.com/gg333/archi/actions/runs/49870537691), all 117 Rust tests and 40 frontend tests, and the isolated filesystem checks. The reported ZIP extracted successfully on the development build. The notarized app replaced that build on the test Mac and launched successfully.
+
+Apple accepted the app and disk image. Both passed stapling and Gatekeeper checks. The updater verified the package and rejected tampering. The packaged archive engine passed ZIP, 7z, TAR and encrypted split tests on Apple Silicon and under Rosetta. The DMG SHA-256 is `7ce9555ad13ae283a7c38acf2e94ca5cf096589664a8c365412fd43c702da93c`.
+
+The release dependency update reduced Rust maintenance warnings from ten to five. The Vite development server fix in [PR 35](https://github.com/gg333/archi/pull/35) followed the tagged build. The patched frontend produced byte-identical static files. Use current main for development.
+
+Alternating 1,000-listing benchmarks had medians of 4.64 seconds for the earlier 0.9.1-era test executable and 4.74 seconds for the release. Both were slower than the historical 2.43 seconds. Repeat under controlled conditions. Physical Intel and macOS 13, clean-account, long-duration, accessibility and independent checks remain open below.
+
+## Development observations from 16 December
+
+ The [plan](PLAN_0.9.2.md) calls for additional hardware, independent walkthroughs and repeat upgrades. This report separates evidence from the development Mac from the remaining [release checks](RELEASE_CHECKLIST.md).
 
 ## Automated checks
 

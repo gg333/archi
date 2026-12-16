@@ -1,6 +1,6 @@
 # Archi 0.9.2 release plan
 
-**Status** Development and [verification](QA_0.9.2.md) in progress · **Baseline** [0.9.1 QA](QA_0.9.1.md) · **Next milestone** 1.0 release candidate
+**Status** Released 17 December 2026 with [outstanding verification](QA_0.9.2.md) · **Baseline** [0.9.1 QA](QA_0.9.1.md) · **Next milestone** 1.0 release candidate
 
 A first-time user should be able to install Archi, make it the ZIP default, extract safely, recover from an interruption and update successfully without developer assistance. Help must remain available when the Mac is offline or an operation is blocked.
 

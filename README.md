@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://gg333.github.io/archi/"><strong>Website</strong></a>
   ·
-  <a href="https://github.com/gg333/archi/releases/download/v0.9.1/Archi_0.9.1_universal.dmg"><strong>Download Archi 0.9.1 for Mac</strong></a>
+  <a href="https://github.com/gg333/archi/releases/download/v0.9.2/Archi_0.9.2_universal.dmg"><strong>Download Archi 0.9.2 for Mac</strong></a>
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@ bundled 7-Zip 26.02 engine for archive operations.
 
 ## Highlights
 
-Archi 0.9.1 adds per-format Finder controls, individual recent-item removal, safer batch cancellation and improved progress and keyboard feedback. Users of 0.9.0 can choose **Archi → Check for Updates**.
+Archi 0.9.2 fixes unnecessary reload prompts after opening archives, adds searchable offline Help and improves Finder settings, cancellation and signed updates. On 0.9.0 or 0.9.1, choose **Archi → Check for Updates**.
 
 Archi 0.9.0 added per-file extraction review, disk-space checks, automatic rollback and restart recovery, nested browsing, copying between tabs, SHA-256 and SHA-512 verification, and a redesigned Settings window. Press ⌘/ to explore shortcuts. Update checks are optional. See the [release notes](docs/RELEASE_NOTES.md) and [release checklist](docs/RELEASE_CHECKLIST.md).
 
@@ -119,6 +119,6 @@ Nitivar. See the [brand-assets policy](BRAND_ASSETS.md).
 
 ## Help and support
 
-Open [the user guide](docs/help/start.md) or [the troubleshooting guide](docs/help/troubleshooting.md). The 0.9.2 development build includes searchable offline Help with ⌘?.
+Open [the user guide](docs/help/start.md) or [the troubleshooting guide](docs/help/troubleshooting.md). Press **⌘?** in Archi to search Help offline.
 
 Edit Markdown topics and the navigation manifest in [docs/help](docs/help). Run `pnpm help:generate` to rebuild the static website guide and formats table, then `pnpm help:check` to verify the result. The app build generates its bundled copy from the same sources. Keep screenshots under `website/assets/help` free of personal data. See the [0.9.2 plan](docs/PLAN_0.9.2.md) and [verification record](docs/QA_0.9.2.md).

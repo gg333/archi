@@ -1,6 +1,6 @@
 # Archi privacy statement
 
-**Archi 0.9.2 · 16 December 2026**
+**Archi 0.9.2 · 17 December 2026**
 
 Archi is a local-first archive utility. Archive creation, listing, testing, modification, and extraction run on your Mac using the bundled 7-Zip engine.
 
