@@ -1,15 +1,16 @@
 import { cleanup, fireEvent, render, screen, waitFor, act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { confirm, message } from "@tauri-apps/plugin-dialog";
+import { confirm, message, open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { archiveDocumentContract, archiveEntryContract, entryPageContract, settingsContract } from "./types.contract";
 import type { Settings, ShellRequest } from "./types";
 import App from "./App";
+import {SettingsHost} from "./components/SettingsHost";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "0.8.0" }));
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "0.9.0" }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ setTitle: async () => {} }) }));
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ setTitle: async () => {}, close:async()=>{} }) }));
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }) }));
 vi.mock("@crabnebula/tauri-plugin-drag", () => ({ startDrag: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn(), confirm: vi.fn(), message: vi.fn() }));
@@ -28,6 +29,7 @@ function calls(name: string) {
   return command.mock.calls.filter(([cmd]) => cmd === name).map(([, args]) => args);
 }
 beforeEach(() => {
+  localStorage.clear();
   HTMLElement.prototype.scrollTo = vi.fn();
   requests = [];
   settings = { ...settingsContract };
@@ -42,6 +44,114 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("Archi workflows", () => {
+  it("opens all eight settings sections and keeps automatic network checks opt-in",async()=>{
+    const main=render(<App/>);
+    fireEvent.click(await screen.findByText("Settings…"));
+    expect(calls("open_preferences")).toEqual([{updates:false}]);
+    main.unmount();
+    render(<SettingsHost/>);
+    await screen.findByRole("button",{name:"General"});
+    for(const name of ["General","Extraction","Compression","Finder","Appearance","Privacy & Security","Advanced","Updates"]){
+      fireEvent.click(screen.getByRole("button",{name}));
+      expect(screen.getByRole("heading",{name:new RegExp(name)})).toBeTruthy();
+    }
+    expect(calls("check_update")).toHaveLength(0);
+    responses.check_update="0.9.1";
+    fireEvent.click(screen.getByText("Check for Updates"));
+    await screen.findByText("Archi 0.9.1 is available.");
+    expect(calls("install_update")).toHaveLength(0);
+    fireEvent.click(screen.getByText("Cancel"));
+    expect(calls("save_settings")).toHaveLength(0);
+  });
+
+  it("saves appearance, encryption and extraction preferences and restores them",async()=>{
+    responses.save_settings=settings;
+    const app=render(<SettingsHost/>);
+    await screen.findByRole("button",{name:"General"});
+    fireEvent.click(screen.getByText("Compression"));
+    fireEvent.click(screen.getByLabelText(/Start new ZIP/));
+    fireEvent.click(screen.getByText("Extraction"));
+    fireEvent.change(screen.getByLabelText(/When files already exist/),{target:{value:"keepBoth"}});
+    fireEvent.click(screen.getByText("Appearance"));
+    fireEvent.click(screen.getByLabelText("Show inspector"));
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(()=>expect(JSON.parse(localStorage.getItem("archi.preferences.1")??"{}")).toMatchObject({inspector:true,encrypt:true,conflict:"keepBoth"}));
+    app.unmount();
+    queue("open");render(<App/>);
+    await screen.findByText("file.txt");
+    expect(screen.getByText("Inspector").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.keyDown(window,{metaKey:true,key:"e"});
+    await waitFor(()=>expect(calls("start_extract")[0]).toMatchObject({conflictPolicy:"keepBoth"}));
+  });
+
+  it("reviews conflicts before retrying with versioned per-file decisions",async()=>{
+    queue("open");
+    const conflicts=["a","b","c"].map(name=>({path:name,version:"v"+name,incomingSize:20,existingSize:10,replaceable:true}));
+    command.mockImplementation(async cmd=>{
+      if(cmd==="take_shell_requests")return requests.splice(0,1);
+      if(cmd==="start_extract"&&calls(cmd).length===1)throw {code:"conflict",message:"existing files",conflicts};
+      return responses[cmd];
+    });
+    render(<App/>);await screen.findByText("file.txt");
+    fireEvent.keyDown(window,{metaKey:true,key:"e"});
+    fireEvent.click(await screen.findByText("Replace"));
+    expect(calls("start_extract")).toHaveLength(1);
+    fireEvent.click(screen.getByLabelText("Apply to all remaining items"));
+    fireEvent.click(screen.getByText("Keep Both"));
+    await screen.findByText("Open Folder");
+    expect(calls("start_extract")[1]).toMatchObject({decisions:{a:{policy:"replace",version:"va"},b:{policy:"keepBoth",version:"vb"},c:{policy:"keepBoth",version:"vc"}}});
+  });
+
+  it("opens nested archives in a read-only tab and prompts for a real destination",async()=>{
+    const nested="/tmp/Previews/example/inside.zip";
+    queue("open");
+    responses.entry_page={...entryPageContract,entries:[{...archiveEntryContract,path:"inside.zip"}]};
+    responses.prepare_nested=nested;
+    command.mockImplementation(async(cmd,args)=>{
+      if(cmd==="take_shell_requests")return requests.splice(0,1);
+      if(cmd==="open_archive"&&(args as {path:string}).path===nested)return {...archiveDocumentContract,path:nested,name:"inside.zip",nested:true,canModify:false};
+      return responses[cmd];
+    });
+    render(<App/>);
+    fireEvent.doubleClick(await screen.findByText("inside.zip"));
+    await screen.findByText("Nested archive · Read only");
+    expect(calls("prepare_nested")).toEqual([{path,entry:"inside.zip",password:undefined}]);
+    vi.mocked(open).mockResolvedValueOnce("/tmp/chosen");
+    fireEvent.keyDown(window,{metaKey:true,key:"e"});
+    await waitFor(()=>expect(calls("start_extract")[0]).toMatchObject({path:nested,destination:"/tmp/chosen"}));
+  });
+
+  it("checks pasted SHA-256 and SHA-512 values without network requests",async()=>{
+    queue("open");responses.archive_checksum=["a".repeat(64),"b".repeat(128)];
+    render(<App/>);await screen.findByText("file.txt");
+    fireEvent.keyDown(window,{metaKey:true,shiftKey:true,key:"K"});
+    const field=await screen.findByLabelText("Verify against a trusted checksum");
+    for(const [value,result] of [["A".repeat(64)+"  filename","Checksum matches."],["c".repeat(64),"Checksum does not match."],["b".repeat(128),"Checksum matches."]]){
+      fireEvent.change(field,{target:{value}});
+      expect(screen.getByText(result)).toBeTruthy();
+    }
+    expect(calls("check_update")).toHaveLength(0);
+  });
+
+  it("copies selected entries into a writable tab only after confirmation",async()=>{
+    const target="/tmp/target.zip";
+    queue("open");requests[0].paths.unshift(target);
+    responses.prepare_archive_selection=["/tmp/private/file.txt"];
+    responses.add_to_archive={...archiveDocumentContract,path:target,name:"target.zip"};
+    command.mockImplementation(async(cmd,args)=>{
+      if(cmd==="take_shell_requests")return requests.splice(0,1);
+      if(cmd==="open_archive"&&(args as {path:string}).path===target)return responses.add_to_archive;
+      return responses[cmd];
+    });
+    render(<App/>);await screen.findByRole("button",{name:"Close quarter.v2.tar.gz"});
+    fireEvent.click(await screen.findByText("file.txt"));
+    fireEvent.click(screen.getByText("Copy to Tab…"));
+    expect(calls("prepare_archive_selection")).toHaveLength(0);
+    fireEvent.click(screen.getByText("Copy Items"));
+    await waitFor(()=>expect(calls("add_to_archive")[0]).toMatchObject({path:target,inputs:["/tmp/private/file.txt"],replaceExisting:false}));
+    expect(calls("delete_archive_entries")).toHaveLength(0);
+  });
+
   it("opens Finder selections in tabs and restores the search and selection on close", async () => {
     queue("open"); requests[0].paths.push("/tmp/b.zip");
     command.mockImplementation(async (cmd,args) => {
@@ -228,4 +338,17 @@ describe("Archi workflows", () => {
     expect(calls("create_archive")).toEqual([expect.objectContaining({ approved, inputs: [path] })]);
     expect(calls("output_files")).toHaveLength(2);
   });
+});
+
+it("explains interrupted writes and lets a reconnected volume recover", async () => {
+  responses.recovery_status = { rolledBack: 0, cleaned: 0, pending: ["Reconnect the original drive."] };
+  render(<App />);
+  await screen.findByText("Reconnect the original drive.");
+  responses.recovery_status = { rolledBack: 1, cleaned: 0, pending: [] };
+  fireEvent.click(screen.getByRole("button", { name: "Retry Recovery" }));
+  await screen.findByText(/Archi undid 1 interrupted operation/);
+  expect(calls("recovery_status")).toContainEqual({ retry: true });
+  expect(screen.queryByText("Reconnect the original drive.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByText("Recovery complete")).toBeNull();
 });

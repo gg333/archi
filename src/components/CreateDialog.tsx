@@ -4,8 +4,9 @@ import { archiveError, outputFiles, suggestOutput, type Creation } from "../api"
 import type { ArchiveFormat, CompressionLevel, Settings } from "../types";
 import { Modal } from "./Modal";
 
-export function CreateDialog({ settings, inputs, setInputs, onClose, onCreate, running }: {
+export function CreateDialog({ encryptNew=false, settings, inputs, setInputs, onClose, onCreate, running }: {
   settings: Settings;
+  encryptNew?: boolean;
   inputs: string[];
   setInputs: React.Dispatch<React.SetStateAction<string[]>>;
   onClose: () => void;
@@ -15,7 +16,7 @@ export function CreateDialog({ settings, inputs, setInputs, onClose, onCreate, r
   const [format, setFormat] = useState(settings.defaultFormat);
   const [compression, setCompression] = useState(compressionFor(format, settings));
   const [volumeSize, setVolumeSize] = useState<number>();
-  const [encrypt, setEncrypt] = useState(false);
+  const [encrypt, setEncrypt] = useState(encryptNew && supportsArchiveOptions(format));
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [visible, setVisible] = useState(false);
@@ -44,7 +45,7 @@ export function CreateDialog({ settings, inputs, setInputs, onClose, onCreate, r
   }
   function changeFormat(next: ArchiveFormat) {
     setFormat(next); setCompression(compressionFor(next, settings));
-    setVolumeSize(undefined); setEncrypt(false); clearSecrets();
+    setVolumeSize(undefined); setEncrypt(encryptNew && supportsArchiveOptions(next)); clearSecrets();
     setChosen(""); setSuggestion(""); setError("");
   }
   async function add(directory: boolean) {

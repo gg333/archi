@@ -10,6 +10,8 @@ use std::{
 use unicode_normalization::UnicodeNormalization;
 
 pub(crate) mod quarantine;
+pub(crate) mod recovery;
+use recovery::Transaction;
 
 const STAGING_PREFIX: &str = "archive-app-extract-";
 const STAGING_LOCK: &str = ".archive-app-staging.lock";
@@ -41,12 +43,14 @@ pub(crate) struct StagingDirectory {
     _lock: File,
     _directory: tempfile::TempDir,
     _external: Option<tempfile::TempDir>,
+    retain: std::cell::Cell<bool>,
     payload: PathBuf,
 }
 
 pub(crate) struct ArchiveRewrite {
     source: PathBuf,
     temporary: PathBuf,
+    stage: StagingDirectory,
     fingerprint: RewriteFingerprint,
 }
 
@@ -97,15 +101,17 @@ impl ArchiveRewrite {
         let parent = source.parent().ok_or_else(|| {
             ArchiveError::new("archive_not_writable", "The archive has no parent folder")
         })?;
+        ensure_space(source, metadata.len().saturating_mul(2))?;
         let suffix = source
             .extension()
             .and_then(|value| value.to_str())
             .map(|value| format!(".{value}"))
             .unwrap_or_default();
+        let stage = StagingDirectory::build(Some(parent))?;
         let mut temporary = tempfile::Builder::new()
             .prefix(".archive-app-rewrite-")
             .suffix(&suffix)
-            .tempfile_in(parent)
+            .tempfile_in(stage.path())
             .map_err(destination_error)?;
         let mut input = File::open(source).map_err(path_io_error)?;
         if rewrite_fingerprint(&input.metadata().map_err(path_io_error)?) != expected {
@@ -128,6 +134,7 @@ impl ArchiveRewrite {
         Ok(Self {
             source: source.to_path_buf(),
             temporary,
+            stage,
             fingerprint: rewrite_fingerprint(&metadata),
         })
     }
@@ -142,6 +149,7 @@ impl ArchiveRewrite {
             let _ = fs::remove_file(&self.temporary);
             return error;
         }
+        self.stage.retain.set(true);
         ArchiveError::new(
             &error.code,
             format!(
@@ -167,55 +175,11 @@ impl ArchiveRewrite {
                 "The archive has no parent folder.",
             ))
         })?;
-        let backup = unique_internal_path(parent, ".archive-app-backup-")
-            .map_err(|error| self.recovery_error(error))?;
-        #[cfg(unix)]
-        let source_moved = match fs::hard_link(&self.source, &backup) {
-            Ok(()) => false,
-            Err(_) => {
-                fs::rename(&self.source, &backup).map_err(|error| {
-                    self.recovery_error(ArchiveError::new(
-                        "replacement_failed",
-                        format!("Could not preserve the original archive: {error}."),
-                    ))
-                })?;
-                true
-            }
-        };
-        #[cfg(not(unix))]
-        let source_moved = {
-            fs::rename(&self.source, &backup).map_err(|error| {
-                self.recovery_error(ArchiveError::new(
-                    "replacement_failed",
-                    format!("Could not preserve the original archive: {error}."),
-                ))
-            })?;
-            true
-        };
-        if let Err(error) = fs::rename(&self.temporary, &self.source) {
-            if source_moved {
-                let _ = fs::rename(&backup, &self.source);
-            } else {
-                let _ = fs::remove_file(&backup);
-            }
-            return Err(self.recovery_error(ArchiveError::new(
-                "replacement_failed",
-                format!("Could not install the rewritten archive: {error}."),
-            )));
-        }
-        if let Err(error) = File::open(&self.source)
-            .and_then(|file| file.sync_all())
-            .and_then(|()| sync_parent(parent))
-        {
-            let _ = fs::rename(&self.source, &self.temporary);
-            let _ = fs::rename(&backup, &self.source);
-            return Err(self.recovery_error(ArchiveError::new(
-                "replacement_failed",
-                format!("Could not make the archive replacement durable: {error}."),
-            )));
-        }
-        let _ = fs::remove_file(backup);
-        Ok(())
+        let root = parent.canonicalize().map_err(destination_error)?;
+        let original = root.join(self.source.file_name().ok_or_else(archive_changed)?);
+        Transaction::run(&root, |tx| {
+            tx.file(Some(&self.temporary), &original, Some(self.fingerprint))
+        })
     }
 }
 
@@ -284,16 +248,25 @@ impl StagingDirectory {
             .map_err(staging_error)?;
         lock.lock().map_err(staging_error)?;
         fs::rename(pending_lock, directory.path().join(STAGING_LOCK)).map_err(staging_error)?;
-        let external = match external_parent {
+        let mut external = match external_parent {
             Some(parent) => {
                 let external = tempfile::Builder::new()
                     .prefix(EXTERNAL_STAGING_PREFIX)
-                    .tempdir_in(parent)
+                    .tempdir_in(parent.canonicalize().map_err(staging_error)?)
                     .map_err(staging_error)?;
                 let location = external.path().to_str().ok_or_else(|| {
                     staging_error(io::Error::other("the staging path is not valid Unicode"))
                 })?;
-                File::create(external.path().join(STAGING_LOCK)).map_err(staging_error)?;
+                fs::write(
+                    external.path().join(STAGING_LOCK),
+                    directory
+                        .path()
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .as_bytes(),
+                )
+                .map_err(staging_error)?;
                 fs::write(directory.path().join(EXTERNAL_LOCATION), location)
                     .map_err(staging_error)?;
                 Some(external)
@@ -305,10 +278,14 @@ impl StagingDirectory {
             .map_or(directory.path(), |external| external.path())
             .join("payload");
         fs::create_dir(&payload).map_err(staging_error)?;
+        if let Some(folder) = external.as_mut() {
+            folder.disable_cleanup(true);
+        }
         Ok(Self {
             _lock: lock,
             _directory: directory,
             _external: external,
+            retain: std::cell::Cell::new(false),
             payload,
         })
     }
@@ -339,22 +316,46 @@ fn other_volume_anchor(_target: &Path) -> Option<PathBuf> {
 
 /// Removes the hidden staging folder a crashed job left on another volume, after checking
 /// that the recorded path really is one of Archi's.
-fn remove_external_staging(record: &Path) {
-    let Ok(location) = fs::read_to_string(record.join(EXTERNAL_LOCATION)) else {
-        return;
+fn remove_external_staging(record: &Path) -> io::Result<()> {
+    let location = match fs::read_to_string(record.join(EXTERNAL_LOCATION)) {
+        Ok(location) => location,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
     };
     let external = PathBuf::from(location);
-    let owned = external.is_absolute()
-        && external
+    let marker = external.join(STAGING_LOCK);
+    if !external.is_absolute()
+        || !external
             .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with(EXTERNAL_STAGING_PREFIX))
-        && fs::symlink_metadata(&external)
-            .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
-        && fs::symlink_metadata(external.join(STAGING_LOCK))
-            .is_ok_and(|metadata| metadata.is_file());
-    if owned {
-        let _ = fs::remove_dir_all(external);
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.starts_with(EXTERNAL_STAGING_PREFIX))
+    {
+        return Ok(());
+    }
+    // A missing mount point must leave its locator intact. Also refuse a
+    // different folder on a replacement drive, even if the name matches.
+    if external.canonicalize()? != external
+        || !fs::symlink_metadata(&marker)?.is_file()
+        || fs::read_to_string(marker)? != record.file_name().unwrap_or_default().to_string_lossy()
+    {
+        return Err(io::Error::other("Reconnect the original staging disk."));
+    }
+    fs::remove_dir_all(external)
+}
+
+impl Drop for StagingDirectory {
+    fn drop(&mut self) {
+        if self.retain.get() {
+            // A rewrite error gave the user this exact path. Release its local
+            // locator without deleting the intentionally retained candidate.
+            self._directory.disable_cleanup(self._external.is_none());
+            return;
+        }
+        if self._external.is_some() {
+            // Leave the local record for the next recovery if the disk vanished.
+            self._directory
+                .disable_cleanup(remove_external_staging(self._directory.path()).is_err());
+        }
     }
 }
 
@@ -386,34 +387,14 @@ fn is_vacant(path: &Path) -> bool {
     matches!(fs::symlink_metadata(path), Err(error) if error.kind() == io::ErrorKind::NotFound)
 }
 
-/// FAT volumes may lack exclusive rename. Reserve the name with create_new
-/// and copy instead of racing a separate existence check against rename.
-fn persist_new(temporary: tempfile::NamedTempFile, target: &Path) -> io::Result<()> {
-    match temporary.persist_noclobber(target) {
-        Ok(_) => Ok(()),
-        Err(error) if lacks_exclusive_rename(&error.error) => {
-            let mut source = error.file.reopen()?;
-            let mut output = File::create_new(target)?;
-            let copied = (|| {
-                io::copy(&mut source, &mut output)?;
-                let metadata = source.metadata()?;
-                output.set_permissions(metadata.permissions())?;
-                output.set_modified(metadata.modified()?)?;
-                quarantine::copy(error.file.path(), target)?;
-                output.sync_all()
-            })();
-            if copied.is_err() {
-                let _ = fs::remove_file(target);
-            }
-            copied
-        }
-        Err(error) => Err(error.error),
-    }
+pub fn cleanup_stale_staging() -> Result<usize, ArchiveError> {
+    cleanup_staging_in(&std::env::temp_dir())
 }
 
-pub fn cleanup_stale_staging() -> Result<usize, ArchiveError> {
+fn cleanup_staging_in(root: &Path) -> Result<usize, ArchiveError> {
     let mut removed = 0;
-    for entry in fs::read_dir(std::env::temp_dir()).map_err(cleanup_error)? {
+    let mut pending = None;
+    for entry in fs::read_dir(root).map_err(cleanup_error)? {
         let entry = entry.map_err(cleanup_error)?;
         if !entry
             .file_name()
@@ -440,8 +421,15 @@ pub fn cleanup_stale_staging() -> Result<usize, ArchiveError> {
         };
         match lock.try_lock() {
             Ok(()) => {
-                drop(lock);
-                remove_external_staging(&path);
+                if let Err(error) = remove_external_staging(&path) {
+                    pending = Some(ArchiveError::new(
+                        "recovery_pending",
+                        format!(
+                            "Reconnect the original drive to clean up temporary files. {error}"
+                        ),
+                    ));
+                    continue;
+                }
                 match fs::remove_dir_all(path) {
                     Ok(()) => removed += 1,
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -456,7 +444,7 @@ pub fn cleanup_stale_staging() -> Result<usize, ArchiveError> {
             }
         }
     }
-    Ok(removed)
+    pending.map_or(Ok(removed), Err)
 }
 
 pub fn cleanup_stale_previews(root: &Path, older_than: Duration) -> Result<usize, ArchiveError> {
@@ -749,11 +737,89 @@ pub(crate) fn enforce_staging_limits(
     inspect_staging(root, max_bytes, false).map(|(_, bytes)| bytes)
 }
 
+pub(crate) fn ensure_space(target: &Path, needed: u64) -> Result<(), ArchiveError> {
+    let parent = target
+        .ancestors()
+        .find(|path| path.is_dir())
+        .ok_or_else(|| {
+            ArchiveError::new(
+                "invalid_destination",
+                "Choose an accessible destination folder.",
+            )
+        })?;
+    if target.starts_with("/Volumes")
+        && (parent == Path::new("/Volumes") || parent == Path::new("/"))
+    {
+        return Err(ArchiveError::new(
+            "drive_missing",
+            "Reconnect the destination drive or choose another folder.",
+        ));
+    }
+    if parent
+        .metadata()
+        .map_err(destination_error)?
+        .permissions()
+        .readonly()
+    {
+        return Err(destination_error(io::ErrorKind::PermissionDenied.into()));
+    }
+    let free = fs2::available_space(parent).map_err(destination_error)?;
+    if needed > free {
+        return Err(ArchiveError::new("insufficient_space",format!(
+        "Allow about {} MiB of working space. Only {} MiB is available on {}. Free up space or choose another disk.",
+        needed.div_ceil(1<<20),free>>20,parent.display())));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileConflict {
+    path: String,
+    existing_size: u64,
+    incoming_size: u64,
+    existing_modified: Option<u64>,
+    incoming_modified: Option<u64>,
+    replaceable: bool,
+    version: String,
+}
+#[derive(Debug, Deserialize)]
+pub(crate) struct ConflictChoice {
+    policy: ConflictPolicy,
+    version: String,
+}
+
+fn modified_ms(meta: &fs::Metadata) -> Option<u64> {
+    Some(
+        meta.modified()
+            .ok()?
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .ok()?
+            .as_millis() as u64,
+    )
+}
+
 pub fn commit_staging(
     staging: &Path,
     destination: &Path,
     protected_source: &Path,
     policy: ConflictPolicy,
+) -> Result<CommitSummary, ArchiveError> {
+    commit_with_decisions(
+        staging,
+        destination,
+        protected_source,
+        policy,
+        HashMap::new(),
+    )
+}
+
+pub(crate) fn commit_with_decisions(
+    staging: &Path,
+    destination: &Path,
+    protected_source: &Path,
+    policy: ConflictPolicy,
+    decisions: HashMap<String, ConflictChoice>,
 ) -> Result<CommitSummary, ArchiveError> {
     validate_staging(staging)?;
     if fs::symlink_metadata(destination).is_ok_and(|m| m.file_type().is_symlink()) {
@@ -762,8 +828,23 @@ pub fn commit_staging(
             "The destination is a symbolic link. Choose a folder directly.",
         ));
     }
-    fs::create_dir_all(destination).map_err(destination_error)?;
-    let destination = destination.canonicalize().map_err(destination_error)?;
+    // Anchor the transaction in an existing directory so even a new
+    // destination and all parents created by this operation can be undone.
+    let anchor = destination
+        .ancestors()
+        .find(|p| p.is_dir())
+        .ok_or_else(|| ArchiveError::new("invalid_destination", "Choose an accessible folder."))?;
+    let suffix = destination
+        .strip_prefix(anchor)
+        .map_err(|_| destination_error(io::ErrorKind::InvalidInput.into()))?;
+    let root = anchor.canonicalize().map_err(destination_error)?;
+    let destination = root.join(suffix);
+    if root == Path::new("/Volumes") && !suffix.as_os_str().is_empty() {
+        return Err(ArchiveError::new(
+            "drive_missing",
+            "Reconnect the drive before extracting.",
+        ));
+    }
     let protected_source = protected_source.canonicalize().map_err(|error| {
         ArchiveError::new(
             "archive_not_found",
@@ -771,7 +852,11 @@ pub fn commit_staging(
         )
     })?;
 
-    let mut index = DestinationIndex::default();
+    let mut index = DestinationIndex {
+        revision: Some(crate::browser::fingerprint(&protected_source)?),
+        decisions,
+        ..Default::default()
+    };
     let mut conflicts = Vec::new();
     for source in sorted_children(staging)? {
         let target = destination.join(source.file_name().ok_or_else(|| {
@@ -788,28 +873,60 @@ pub fn commit_staging(
         )?;
     }
     if !conflicts.is_empty() {
-        let preview = conflicts.into_iter().take(5).collect::<Vec<_>>().join(", ");
-        return Err(ArchiveError::new(
+        let mut error = ArchiveError::new(
             "conflict",
-            format!("Files already exist: {preview}. Choose Replace, Skip, or Keep Both."),
-        ));
+            format!(
+                "{} items already exist in the destination.",
+                conflicts.len()
+            ),
+        );
+        error.conflicts = conflicts;
+        return Err(error);
     }
 
-    let mut summary = CommitSummary::default();
-    for source in sorted_children(staging)? {
-        let target = destination.join(source.file_name().ok_or_else(|| {
-            ArchiveError::new("unsafe_path", "An extracted entry had no file name")
-        })?);
-        if let Err(error) =
-            commit_entry(&source, &target, policy, &mut summary, &mut index, staging)
-        {
-            return Err(ArchiveError::new("extraction_incomplete", format!(
-                "Extraction stopped at {}. Installed {} file(s), skipped {} in {}. Check this folder before retrying with Keep Both. {}",
-                target.display(), summary.files_extracted, summary.files_skipped, destination.display(), error.message
-            )));
+    Transaction::run(&root, |tx| {
+        let mut parent = root.clone();
+        for component in suffix.components() {
+            let std::path::Component::Normal(name) = component else {
+                return Err(ArchiveError::new(
+                    "invalid_destination",
+                    "Choose a folder directly.",
+                ));
+            };
+            parent.push(name);
+            tx.directory(&parent)?;
         }
-    }
-    Ok(summary)
+        let mut summary = CommitSummary::default();
+        for source in sorted_children(staging)? {
+            let target = destination.join(source.file_name().ok_or_else(|| {
+                ArchiveError::new("unsafe_path", "An extracted entry had no file name")
+            })?);
+            commit_entry(
+                &source,
+                &target,
+                policy,
+                &mut summary,
+                &mut index,
+                staging,
+                tx,
+            )?;
+        }
+        Ok(summary)
+    })
+    .map_err(|error| {
+        if error.code == "recovery_pending" {
+            error
+        } else {
+            ArchiveError::new(
+                "extraction_rolled_back",
+                format!(
+                    "Extraction stopped. No extracted files were kept in {}. {}",
+                    destination.display(),
+                    error.message
+                ),
+            )
+        }
+    })
 }
 
 pub fn install_created_archive(source: &Path, destination: &Path) -> Result<(), ArchiveError> {
@@ -966,62 +1083,27 @@ pub(crate) fn install_approved(
     }
 
     check_output(destination_base, split, approved)?;
-    let mut retired = Vec::new();
-    for file in approved {
-        let retire = || {
-            let backup = unique_internal_path(parent, ".archive-app-backup-")?;
+    let root = parent.canonicalize().map_err(destination_error)?;
+    let absolute = |path: &Path| -> Result<PathBuf, ArchiveError> {
+        Ok(root.join(path.file_name().ok_or_else(output_changed)?))
+    };
+    Transaction::run(&root, |tx| {
+        let mut versions = HashMap::new();
+        for file in approved {
             let before = output_version(&file.path)?;
             if format!("{before:?}") != file.version {
                 return Err(output_changed());
             }
-            fs::rename(&file.path, &backup).map_err(destination_error)?;
-            // The rename changes ctime. Check the moved identity as well, so
-            // a different file arriving between stat and rename is preserved.
-            let unchanged = output_version(&backup).is_ok_and(|mut after| {
-                #[cfg(unix)]
-                {
-                    after.changed_seconds = before.changed_seconds;
-                    after.changed_nanoseconds = before.changed_nanoseconds;
-                }
-                after == before
-            });
-            if !unchanged {
-                let _ = move_without_copy(&backup, &file.path);
-                return Err(output_changed());
-            }
-            Ok((file.path.clone(), backup))
-        };
-        match retire() {
-            Ok(pair) => retired.push(pair),
-            Err(error) => {
-                restore_retired(&retired);
-                return Err(error);
-            }
+            versions.insert(file.path.clone(), before);
         }
-    }
-    let mut installed = Vec::with_capacity(sources.len());
-    for (source, target) in sources.iter().zip(&targets) {
-        match install_archive_file(source, target, parent) {
-            Ok(()) => installed.push(target.to_path_buf()),
-            Err(error) => {
-                for path in &installed {
-                    let _ = fs::remove_file(path);
-                }
-                restore_retired(&retired);
-                return Err(error);
-            }
+        for (source, target) in sources.iter().zip(&targets) {
+            tx.file(Some(source), &absolute(target)?, versions.remove(target))?;
         }
-    }
-    for (_, backup) in retired {
-        let _ = fs::remove_file(backup);
-    }
-    Ok(installed)
-}
-
-fn restore_retired(retired: &[(PathBuf, PathBuf)]) {
-    for (volume, backup) in retired {
-        let _ = move_without_copy(backup, volume);
-    }
+        for (path, version) in versions {
+            tx.file(None, &absolute(&path)?, Some(version))?;
+        }
+        Ok(targets)
+    })
 }
 
 /// The numbered files (`name.001`, `name.002`, ...) of a split archive already at `base`.
@@ -1048,26 +1130,6 @@ pub(crate) fn existing_volumes(base: &Path) -> Result<Vec<PathBuf>, ArchiveError
     }
     volumes.sort();
     Ok(volumes)
-}
-
-/// Puts one finished archive file at its destination, moving it when the workspace shares
-/// the destination's volume and copying it otherwise.
-fn install_archive_file(source: &Path, target: &Path, parent: &Path) -> Result<(), ArchiveError> {
-    File::open(source)
-        .and_then(|file| file.sync_all())
-        .map_err(path_io_error)?;
-    if move_without_copy(source, target).map_err(destination_error)? {
-        return Ok(());
-    }
-    let mut temporary = tempfile::Builder::new()
-        .prefix(".archive-app-create-")
-        .tempfile_in(parent)
-        .map_err(destination_error)?;
-    let mut input = File::open(source).map_err(path_io_error)?;
-    io::copy(&mut input, temporary.as_file_mut()).map_err(destination_error)?;
-    temporary.as_file_mut().flush().map_err(destination_error)?;
-    temporary.as_file().sync_all().map_err(destination_error)?;
-    persist_new(temporary, target).map_err(destination_error)
 }
 
 #[derive(Debug)]
@@ -1154,6 +1216,7 @@ fn safe_components(path: &str) -> Result<Vec<&str>, ArchiveError> {
             || (cfg!(windows) && is_windows_unsafe_name(component))
             || component.starts_with(STAGING_PREFIX)
             || component.starts_with(EXTERNAL_STAGING_PREFIX)
+            || component.to_ascii_lowercase().starts_with(recovery::PREFIX)
             || *component == STAGING_LOCK
         {
             return Err(unsafe_path(path));
@@ -1279,7 +1342,7 @@ fn preflight_commit(
     destination: &Path,
     protected_source: &Path,
     policy: ConflictPolicy,
-    conflicts: &mut Vec<String>,
+    conflicts: &mut Vec<FileConflict>,
     index: &mut DestinationIndex,
 ) -> Result<(), ArchiveError> {
     let source_metadata = fs::symlink_metadata(source).map_err(path_io_error)?;
@@ -1313,26 +1376,49 @@ fn preflight_commit(
         }
         return Ok(());
     }
-    if policy == ConflictPolicy::Replace
-        && (source_metadata.is_dir() != existing_metadata.is_dir()
-            || existing_metadata.file_type().is_symlink())
-    {
+    let path = target
+        .strip_prefix(destination)
+        .unwrap_or(target)
+        .to_string_lossy()
+        .into_owned();
+    let fingerprint = rewrite_fingerprint(&existing_metadata);
+    // A decision for a previous archive revision cannot authorize an overwrite.
+    let revision = index.revision;
+    let version = format!("{revision:?}/{fingerprint:?}");
+    let replaceable = source_metadata.is_file() && existing_metadata.is_file();
+    let choice = if policy == ConflictPolicy::Ask {
+        index
+            .decisions
+            .get(&path)
+            .filter(|choice| choice.version == version)
+            .map_or(policy, |choice| choice.policy)
+    } else {
+        policy
+    };
+    if choice == ConflictPolicy::Replace && !replaceable {
         return Err(ArchiveError::new(
             "conflict_type_mismatch",
-            format!(
-                "Replace cannot change a file into a folder or link: {}",
-                existing.display()
-            ),
+            "Replace requires two regular files.",
         ));
     }
-    if policy == ConflictPolicy::Ask {
-        conflicts.push(
-            existing
-                .strip_prefix(destination)
-                .unwrap_or(&existing)
-                .to_string_lossy()
-                .into_owned(),
-        );
+    if choice == ConflictPolicy::Ask {
+        if conflicts.len() >= 1000 {
+            return Err(ArchiveError::new(
+                "conflict",
+                "More than 1,000 conflicts. Choose Keep Both, Skip, or a new folder.",
+            ));
+        }
+        conflicts.push(FileConflict {
+            path,
+            version,
+            replaceable,
+            existing_size: existing_metadata.len(),
+            incoming_size: source_metadata.len(),
+            existing_modified: modified_ms(&existing_metadata),
+            incoming_modified: modified_ms(&source_metadata),
+        });
+    } else if matches!(policy, ConflictPolicy::Ask | ConflictPolicy::Replace) {
+        index.reviewed.insert(existing, (choice, fingerprint));
     }
     Ok(())
 }
@@ -1344,14 +1430,20 @@ fn commit_entry(
     summary: &mut CommitSummary,
     index: &mut DestinationIndex,
     quarantine_source: &Path,
+    tx: &mut Transaction,
 ) -> Result<(), ArchiveError> {
     let source_metadata = fs::symlink_metadata(source).map_err(path_io_error)?;
     let existing = index.existing_equivalent(target)?;
 
+    let (effective, expected) = existing
+        .as_ref()
+        .and_then(|p| index.reviewed.get(p))
+        .map(|(choice, version)| (*choice, Some(*version)))
+        .unwrap_or((policy, None));
     if source_metadata.is_dir() {
         let final_target = match existing {
             None => {
-                fs::create_dir(target).map_err(destination_error)?;
+                tx.directory(target)?;
                 index.record(target)?;
                 target.to_path_buf()
             }
@@ -1362,14 +1454,14 @@ fn commit_entry(
             {
                 path
             }
-            Some(_) if policy == ConflictPolicy::Skip => {
+            Some(_) if effective == ConflictPolicy::Skip => {
                 summary.files_skipped += count_files(source)?;
                 return Ok(());
             }
-            Some(_) if policy == ConflictPolicy::KeepBoth => {
+            Some(_) if effective == ConflictPolicy::KeepBoth => {
                 summary.renamed += 1;
                 let unique = unique_target(target, true, index)?;
-                fs::create_dir(&unique).map_err(destination_error)?;
+                tx.directory(&unique)?;
                 index.record(&unique)?;
                 unique
             }
@@ -1390,6 +1482,7 @@ fn commit_entry(
                 summary,
                 index,
                 quarantine_source,
+                tx,
             )?;
         }
         return Ok(());
@@ -1397,12 +1490,14 @@ fn commit_entry(
 
     let (final_target, replace) = match existing {
         None => (target.to_path_buf(), None),
-        Some(_) if policy == ConflictPolicy::Skip => {
+        Some(_) if effective == ConflictPolicy::Skip => {
             summary.files_skipped += 1;
             return Ok(());
         }
-        Some(path) if policy == ConflictPolicy::Replace => (path.clone(), Some(path)),
-        Some(_) if policy == ConflictPolicy::KeepBoth => {
+        Some(path) if effective == ConflictPolicy::Replace && expected.is_some() => {
+            (path, expected)
+        }
+        Some(_) if effective == ConflictPolicy::KeepBoth => {
             summary.renamed += 1;
             (unique_target(target, false, index)?, None)
         }
@@ -1413,100 +1508,31 @@ fn commit_entry(
             ));
         }
     };
-    install_file(source, &final_target, replace.as_deref(), quarantine_source)?;
+    quarantine::copy(quarantine_source, source).map_err(destination_error)?;
+    tx.file(Some(source), &final_target, replace)?;
     summary.files_extracted += 1;
-    if let Some(existing) = replace {
-        index.remove(&existing)?;
+    if replace.is_some() {
+        index.remove(&final_target)?;
     }
     index.record(&final_target)?;
     Ok(())
 }
 
-fn install_file(
-    source: &Path,
-    target: &Path,
-    existing: Option<&Path>,
-    quarantine_source: &Path,
-) -> Result<(), ArchiveError> {
-    let parent = target.parent().ok_or_else(|| {
-        ArchiveError::new(
-            "invalid_destination",
-            "Destination file had no parent folder",
-        )
-    })?;
-    // Staging normally shares a volume with the destination, so the finished file is
-    // moved into place. The copy below remains for when a move is not possible.
-    quarantine::copy(quarantine_source, source).map_err(destination_error)?;
-    match existing {
-        None => {
-            if move_without_copy(source, target).map_err(destination_error)? {
-                return Ok(());
-            }
-        }
-        Some(existing) => {
-            let backup = unique_internal_path(parent, ".archive-app-backup-")?;
-            fs::rename(existing, &backup).map_err(destination_error)?;
-            if fs::rename(source, target).is_ok() {
-                fs::remove_file(backup).map_err(destination_error)?;
-                return Ok(());
-            }
-            fs::rename(&backup, existing).map_err(destination_error)?;
-        }
+fn validate_replacement(target: &Path, expected: RewriteFingerprint) -> Result<(), ArchiveError> {
+    if rewrite_fingerprint(&fs::symlink_metadata(target).map_err(destination_error)?) != expected {
+        return Err(ArchiveError::new(
+            "destination_changed",
+            "A destination file changed. Review it before retrying.",
+        ));
     }
-    let mut temporary = tempfile::Builder::new()
-        .prefix(".archive-app-part-")
-        .tempfile_in(parent)
-        .map_err(destination_error)?;
-    let source_metadata = fs::metadata(source).map_err(path_io_error)?;
-    let mut input = File::open(source).map_err(path_io_error)?;
-    io::copy(&mut input, temporary.as_file_mut()).map_err(destination_error)?;
-    temporary
-        .as_file()
-        .set_permissions(source_metadata.permissions())
-        .map_err(destination_error)?;
-    temporary
-        .as_file()
-        .set_times(
-            FileTimes::new().set_modified(source_metadata.modified().map_err(path_io_error)?),
-        )
-        .map_err(destination_error)?;
-    temporary.as_file_mut().flush().map_err(destination_error)?;
-    quarantine::copy(quarantine_source, temporary.path()).map_err(destination_error)?;
-
-    let backup = if let Some(existing) = existing {
-        let backup = unique_internal_path(parent, ".archive-app-backup-")?;
-        fs::rename(existing, &backup).map_err(destination_error)?;
-        Some(backup)
-    } else {
-        None
-    };
-    let persisted = if existing.is_some() {
-        temporary
-            .persist(target)
-            .map(|_| ())
-            .map_err(|error| error.error)
-    } else {
-        persist_new(temporary, target)
-    };
-    match persisted {
-        Ok(()) => {
-            if let Some(backup) = backup {
-                fs::remove_file(backup).map_err(destination_error)?;
-            }
-            fs::remove_file(source).map_err(path_io_error)?;
-            Ok(())
-        }
-        Err(error) => {
-            if let Some(backup) = backup {
-                let _ = fs::rename(backup, target);
-            }
-            Err(destination_error(error))
-        }
-    }
+    Ok(())
 }
 
 #[derive(Default)]
 struct DestinationIndex {
+    revision: Option<RewriteFingerprint>,
+    decisions: HashMap<String, ConflictChoice>,
+    reviewed: HashMap<PathBuf, (ConflictPolicy, RewriteFingerprint)>,
     directories: HashMap<PathBuf, HashMap<String, Vec<PathBuf>>>,
     #[cfg(test)]
     directory_reads: usize,
@@ -1677,19 +1703,6 @@ fn unique_target(
     ))
 }
 
-fn unique_internal_path(parent: &Path, prefix: &str) -> Result<PathBuf, ArchiveError> {
-    for number in 0..10_000 {
-        let candidate = parent.join(format!("{prefix}{}-{number}", std::process::id()));
-        if fs::symlink_metadata(&candidate).is_err() {
-            return Ok(candidate);
-        }
-    }
-    Err(ArchiveError::new(
-        "destination_full",
-        "Could not create a temporary replacement path",
-    ))
-}
-
 fn sorted_children(path: &Path) -> Result<Vec<PathBuf>, ArchiveError> {
     let mut children = fs::read_dir(path)
         .map_err(path_io_error)?
@@ -1854,6 +1867,18 @@ fn path_io_error(error: io::Error) -> ArchiveError {
 }
 
 fn destination_error(error: io::Error) -> ArchiveError {
+    if error.kind() == io::ErrorKind::PermissionDenied {
+        return ArchiveError::new(
+            "permission_denied",
+            "Archi cannot write here. Check folder permissions or choose another destination.",
+        );
+    }
+    if error.kind() == io::ErrorKind::StorageFull {
+        return ArchiveError::new(
+            "insufficient_space",
+            "The destination disk is full. Free up space or choose another disk.",
+        );
+    }
     ArchiveError::new(
         "destination_failed",
         format!("Could not update the destination: {error}"),
@@ -1880,6 +1905,83 @@ mod tests {
     use std::sync::Mutex;
 
     static STAGING_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn disk_preflight_handles_unmounted_and_full_destinations() {
+        let dir = tempfile::tempdir().unwrap();
+        ensure_space(&dir.path().join("new/folder"), 0).unwrap();
+        assert_eq!(
+            ensure_space(dir.path(), u64::MAX).unwrap_err().code,
+            "insufficient_space"
+        );
+        assert_eq!(
+            ensure_space(Path::new("/Volumes/archi-missing-drive-test/out"), 1)
+                .unwrap_err()
+                .code,
+            "drive_missing"
+        );
+    }
+
+    #[test]
+    fn review_conflicts_before_install_and_recheck_each_decision() {
+        let root = tempfile::tempdir().unwrap();
+        let stage = root.path().join("stage");
+        let out = root.path().join("out");
+        let source = root.path().join("source.zip");
+        fs::write(&source, "source").unwrap();
+        for dir in [&stage, &out] {
+            fs::create_dir_all(dir.join("sub")).unwrap();
+            for name in ["sub/a", "sub/b", "sub/c"] {
+                fs::write(
+                    dir.join(name),
+                    if dir == &stage { "incoming" } else { "old" },
+                )
+                .unwrap();
+            }
+        }
+        fs::write(stage.join("first"), "new").unwrap();
+        let run =
+            |choices| commit_with_decisions(&stage, &out, &source, ConflictPolicy::Ask, choices);
+        let review = run(HashMap::new()).unwrap_err();
+        assert_eq!(review.conflicts.len(), 3);
+        assert_eq!(review.conflicts[0].existing_size, 3);
+        assert_eq!(review.conflicts[0].incoming_size, 8);
+        assert!(!out.join("first").exists());
+        let choices = || {
+            review
+                .conflicts
+                .iter()
+                .zip([
+                    ConflictPolicy::Replace,
+                    ConflictPolicy::Skip,
+                    ConflictPolicy::KeepBoth,
+                ])
+                .map(|(item, policy)| {
+                    (
+                        item.path.clone(),
+                        ConflictChoice {
+                            version: item.version.clone(),
+                            policy,
+                        },
+                    )
+                })
+                .collect()
+        };
+        fs::write(out.join("sub/a"), "changed").unwrap();
+        let again = run(choices()).unwrap_err();
+        assert_eq!(again.conflicts.len(), 1);
+        assert!(!out.join("first").exists());
+        let mut approved = choices();
+        approved.get_mut("sub/a").unwrap().version = again.conflicts[0].version.clone();
+        let result = run(approved).unwrap();
+        assert_eq!(
+            (result.files_extracted, result.files_skipped, result.renamed),
+            (3, 1, 1)
+        );
+        assert_eq!(fs::read(out.join("sub/a")).unwrap(), b"incoming");
+        assert_eq!(fs::read(out.join("sub/b")).unwrap(), b"old");
+        assert_eq!(fs::read(out.join("sub/c")).unwrap(), b"old");
+    }
 
     #[test]
     fn drag_selection_uses_only_safe_top_level_roots() {
@@ -1974,7 +2076,7 @@ mod tests {
     }
 
     #[test]
-    fn late_install_error_reports_the_committed_files() {
+    fn late_install_error_leaves_the_destination_untouched() {
         let root = tempfile::tempdir().unwrap();
         let stage = root.path().join("stage");
         let out = root.path().join("out");
@@ -1988,10 +2090,10 @@ mod tests {
         fs::write(stage.join(&name), "second").unwrap();
         fs::write(out.join(&name), "existing").unwrap();
         let error = commit_staging(&stage, &out, &archive, ConflictPolicy::KeepBoth).unwrap_err();
-        assert_eq!(error.code, "extraction_incomplete");
-        assert!(error.message.contains("Installed 1 file"));
+        assert_eq!(error.code, "extraction_rolled_back");
+        assert!(error.message.contains("No extracted files"));
         assert!(error.message.contains(out.to_str().unwrap()));
-        assert_eq!(fs::read(out.join("first")).unwrap(), b"installed");
+        assert!(!out.join("first").exists());
         assert_eq!(fs::read(out.join(name)).unwrap(), b"existing");
     }
 
@@ -2151,7 +2253,10 @@ mod tests {
         // Staging placed beside the destination, as it is for another volume.
         let staging = StagingDirectory::build(Some(&destination)).unwrap();
         let hidden = staging.path().parent().unwrap().to_path_buf();
-        assert_eq!(hidden.parent().unwrap(), destination);
+        assert_eq!(
+            hidden.parent().unwrap(),
+            destination.canonicalize().unwrap()
+        );
         fs::create_dir(staging.path().join("folder")).unwrap();
         let staged = staging.path().join("folder/file.txt");
         fs::write(&staged, "payload").unwrap();
@@ -2182,15 +2287,11 @@ mod tests {
         let crashed = StagingDirectory::build(Some(&destination)).unwrap();
         let hidden = crashed.path().parent().unwrap().to_path_buf();
         fs::write(crashed.path().join("partial.bin"), "partial").unwrap();
-        let StagingDirectory {
-            _lock,
-            _directory,
-            _external,
-            ..
-        } = crashed;
-        let record = _directory.keep();
-        let _ = _external.unwrap().keep();
-        drop(_lock);
+        let mut crashed = crashed;
+        let record = crashed._directory.path().to_owned();
+        crashed._directory.disable_cleanup(true);
+        crashed._external.take();
+        drop(crashed);
         cleanup_stale_staging().unwrap();
         assert!(!hidden.exists());
         assert!(!record.exists());

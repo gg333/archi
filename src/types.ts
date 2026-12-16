@@ -24,6 +24,7 @@ export interface ArchiveDocument {
   encrypted: boolean;
   skippedLinks: number;
   comment: string | null;
+  nested: boolean;
   canModify: boolean;
   volumeCount: number;
 }
@@ -96,7 +97,7 @@ export interface TestResult {
 
 export interface JobSnapshot {
   id: number;
-  operation: "open" | "create" | "extract" | "test" | "modify";
+  operation: "open" | "create" | "extract" | "test" | "modify" | "checksum" | "update";
   phase: "preparing" | "running" | "finishing" | "cancelling" | "done";
   percent: number;
   processedBytes: number;
@@ -108,7 +109,14 @@ export interface JobSnapshot {
   cancellable: boolean;
 }
 
+export interface FileConflict {
+  path: string; existingSize: number; incomingSize: number;
+  existingModified: number | null; incomingModified: number | null; replaceable: boolean; version: string;
+}
+export type Decisions = Record<string,{policy:Exclude<ConflictPolicy,"ask">; version:string}>;
+
 export interface ArchiveError {
+  conflicts?: FileConflict[];
   code: string;
   message: string;
 }
@@ -133,5 +141,6 @@ export interface ShellIntegrationStatus {
   available: boolean;
   providerRegistered: boolean;
   documentExtensions: number;
+  defaultExtensions?: string[];
   serviceActions: number;
 }

@@ -1,6 +1,6 @@
 # Archi privacy statement
 
-**Archi 0.8.0 · 16 December 2026**
+**Archi 0.9.0 · 16 December 2026**
 
 Archi is a local-first archive utility. Archive creation, listing, testing, modification, and extraction run on your Mac using the bundled 7-Zip engine.
 
@@ -25,7 +25,9 @@ Archi may store the following inside its macOS application configuration directo
 - up to ten canonical recent-archive paths when history is enabled; and
 - a small rotated diagnostic log.
 
-The window saves column order, visibility and widths in local webview storage. These preferences contain no archive names or search terms.
+The private Recovery directory holds temporary records of paths, file identities, sizes, timestamps and checksums for installations. These records contain no passwords or file contents. They are separate from recent history and diagnostics, and are removed after recovery or successful cleanup.
+
+Window geometry is stored in the app configuration directory. The window saves column and pane layout, appearance, startup and workflow preferences, update consent and the last successful check time in local webview storage. These preferences contain no archive names or search terms.
 
 Recent-history storage is enabled by default. You can disable it or select **Clear History** in Settings. Disabling history deletes the stored recent-archive file.
 
@@ -33,11 +35,13 @@ Diagnostics contain only a timestamp, Archi version, operating system, architect
 
 ## Temporary files and Finder requests
 
-Archi uses private staging directories during archive operations so output can be validated before it is installed. When the destination is on another volume than the system temporary folder, staging is a hidden `.archive-app-extract-…` folder beside the destination, so finished files are moved into place rather than written twice. Job-owned temporary data is removed after success, failure, or cancellation, and anything a crashed job left behind is cleaned on startup.
+Archi uses private staging directories during archive operations so output can be validated before it is installed. When the destination is on another volume than the system temporary folder, staging is a hidden `.archive-app-extract-…` folder beside the destination, so finished files are moved into place rather than written twice. A hidden .archi-recovery-… directory on the destination volume can contain original and replacement files, including plaintext extracted from encrypted archives. Archi cleans up when the operation finishes and retries interrupted cleanup on launch. Unavailable drives, conflicting edits or damaged records can leave copies pending review. A failed archive edit may also leave a candidate at the path shown in the error. Protect these files as you would the originals.
 
 Opening or previewing an archived file extracts only that regular file to `~/Library/Caches/com.nitivar.archi/Previews/` inside a random, owner-only directory. The default size limit is 100 MiB and can be configured up to 1 GiB. The copy is read-only with respect to the archive, and these copies are removed when Archi quits and again at the next launch. Dragging files and folders to Finder uses a private directory under the same cache, with the same cleanup. Dragged copies use the extraction limit and keep their archived permissions.
 
 Finder Services pass selections through private, owner-only request files. Requests are validated, consumed once, and deleted before the action is dispatched. A request Archi cannot handle is shown to you rather than dropped.
+
+Nested archives use the same private preview area. Archi omits those copies from recent history and removes them on tab close. Copies used to transfer files between tabs are removed when the transfer finishes or is dismissed. Session cleanup also runs at exit and on the next launch.
 
 ## Passwords
 
@@ -49,7 +53,9 @@ If you enable completion notifications, macOS controls notification permission a
 
 ## Network access and updates
 
-Archi 0.8.0 does not contain an automatic updater or network-based archive features. Apple may perform its own Gatekeeper and notarization checks when you download or open a signed application; those checks are provided by macOS, not Archi telemetry.
+Update checks are off by default. Choosing Check for Updates or opting into daily checks contacts GitHub for release metadata. GitHub and its download hosts receive normal request information including your IP address. After you choose to install, Archi downloads the signed application package and verifies it locally before restarting. Archive files, names and passwords stay on your Mac.
+
+macOS may perform separate Gatekeeper and notarization checks when you download or open a signed application.
 
 ## Third-party software
 

@@ -11,9 +11,30 @@ use std::{
 const MAX_PAGE_SIZE: usize = 500;
 
 #[derive(Clone, Default)]
-pub(crate) struct ArchiveStore(Arc<Mutex<BTreeMap<PathBuf, OpenArchive>>>);
+pub(crate) struct ArchiveStore(
+    Arc<Mutex<BTreeMap<PathBuf, OpenArchive>>>,
+    Arc<Mutex<Option<CachedView>>>,
+);
+
+#[derive(PartialEq, Eq)]
+struct ViewKey {
+    folder: String,
+    query: String,
+    filters: SearchFilters,
+    file_type: String,
+    sort: SortKey,
+    descending: bool,
+    show_hidden: bool,
+}
+struct CachedView {
+    source: std::sync::Weak<[ArchiveEntry]>,
+    key: ViewKey,
+    visible: Vec<ArchiveEntry>,
+    file_types: Vec<String>,
+}
 
 struct OpenArchive {
+    nested: bool,
     path: PathBuf,
     entries: Arc<[ArchiveEntry]>,
     fingerprint: Fingerprint,
@@ -34,11 +55,12 @@ pub(crate) struct ArchiveDocument {
     pub encrypted: bool,
     pub skipped_links: usize,
     pub comment: Option<String>,
+    pub nested: bool,
     pub can_modify: bool,
     pub volume_count: usize,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum SortKey {
     Name,
@@ -69,7 +91,7 @@ pub(crate) struct ArchiveFolder {
     pub has_children: bool,
 }
 
-#[derive(Default, Debug, Deserialize)]
+#[derive(Default, Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub(crate) struct SearchFilters {
     current_folder: bool,
@@ -83,6 +105,7 @@ pub(crate) struct SearchFilters {
 impl ArchiveStore {
     pub(crate) fn release(&self, path: &str) -> Result<(), ArchiveError> {
         self.0.lock().map_err(lock_error)?.remove(Path::new(path));
+        self.1.lock().map_err(lock_error)?.take();
         Ok(())
     }
 
@@ -97,10 +120,26 @@ impl ArchiveStore {
         self.install_version(path, engine_version, entries, version)
     }
 
+    pub(crate) fn mark_nested(&self, path: &Path) -> Result<(), ArchiveError> {
+        let mut archives = self.0.lock().map_err(lock_error)?;
+        let entry = archives
+            .get_mut(path)
+            .ok_or_else(safe_paths::archive_changed)?;
+        entry.nested = true;
+        Ok(())
+    }
+
     pub(crate) fn rewrite(&self, path: &Path) -> Result<safe_paths::ArchiveRewrite, ArchiveError> {
         let version = {
             let guard = self.0.lock().map_err(lock_error)?;
-            current(&guard, &path.to_string_lossy())?.fingerprint
+            let entry = current(&guard, &path.to_string_lossy())?;
+            if entry.nested {
+                return Err(ArchiveError::new(
+                    "archive_not_writable",
+                    "Extract this nested archive before editing it.",
+                ));
+            }
+            entry.fingerprint
         };
         safe_paths::ArchiveRewrite::from_version(path, version)
     }
@@ -126,6 +165,7 @@ impl ArchiveStore {
         self.0.lock().map_err(lock_error)?.insert(
             path_buf.clone(),
             OpenArchive {
+                nested: false,
                 path: path_buf,
                 entries: entries.into(),
                 fingerprint,
@@ -166,7 +206,32 @@ impl ArchiveStore {
             let guard = self.0.lock().map_err(lock_error)?;
             Arc::clone(&current(&guard, path)?.entries)
         };
-        Ok(build_page(
+        let key = ViewKey {
+            folder: folder.into(),
+            query: query.into(),
+            filters: filters.clone(),
+            file_type: file_type.into(),
+            sort,
+            descending,
+            show_hidden,
+        };
+        let source = Arc::downgrade(&entries);
+        if let Some(view) = self
+            .1
+            .lock()
+            .map_err(lock_error)?
+            .as_ref()
+            .filter(|v| v.source.ptr_eq(&source) && v.key == key)
+        {
+            return Ok(slice_page(
+                folder,
+                &view.visible,
+                &view.file_types,
+                page,
+                page_size,
+            ));
+        }
+        let (visible, file_types) = sorted_view(
             &entries,
             folder,
             query,
@@ -174,10 +239,18 @@ impl ArchiveStore {
             file_type,
             sort,
             descending,
-            page,
-            page_size,
             show_hidden,
-        ))
+        );
+        let result = slice_page(folder, &visible, &file_types, page, page_size);
+        // Bound retained copies to one multi-page view. A new listing changes Arc identity.
+        *self.1.lock().map_err(lock_error)? =
+            (visible.len() > page_size && visible.len() <= 100_000).then_some(CachedView {
+                source,
+                key,
+                visible,
+                file_types,
+            });
+        Ok(result)
     }
 
     /// Every entry path in a view, across all of its pages.
@@ -230,6 +303,7 @@ impl ArchiveStore {
         self.0.lock().unwrap().insert(
             path.clone(),
             OpenArchive {
+                nested: false,
                 fingerprint: fingerprint(&path).unwrap(),
                 path,
                 entries: entries.into(),
@@ -290,6 +364,7 @@ fn summary(
         encrypted: entries.iter().any(|entry| entry.encrypted),
         skipped_links: 0,
         comment: None,
+        nested: false,
         can_modify: crate::archive::writable_format(Path::new(path)).is_some(),
         volume_count: volume_count(Path::new(path)),
     }
@@ -311,6 +386,7 @@ fn volume_count(path: &Path) -> usize {
         + 1
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn build_page(
     entries: &[ArchiveEntry],
@@ -324,6 +400,36 @@ fn build_page(
     requested_page_size: usize,
     show_hidden: bool,
 ) -> EntryPage {
+    let (visible, types) = sorted_view(
+        entries,
+        folder,
+        query,
+        filters,
+        file_type,
+        sort,
+        descending,
+        show_hidden,
+    );
+    slice_page(
+        folder,
+        &visible,
+        &types,
+        requested_page,
+        requested_page_size,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sorted_view(
+    entries: &[ArchiveEntry],
+    folder: &str,
+    query: &str,
+    filters: &SearchFilters,
+    file_type: &str,
+    sort: SortKey,
+    descending: bool,
+    show_hidden: bool,
+) -> (Vec<ArchiveEntry>, Vec<String>) {
     let mut visible = view_entries(entries, folder, query, filters, show_hidden);
     let file_types = visible
         .iter()
@@ -337,16 +443,25 @@ fn build_page(
     }
     visible.sort_by(|left, right| compare_entries(left, right, sort, descending));
 
+    (visible, file_types)
+}
+fn slice_page(
+    folder: &str,
+    visible: &[ArchiveEntry],
+    file_types: &[String],
+    requested_page: usize,
+    requested_page_size: usize,
+) -> EntryPage {
     let page_size = requested_page_size.clamp(25, MAX_PAGE_SIZE);
     let total = visible.len();
     let total_pages = total.div_ceil(page_size).max(1);
     let page = requested_page.clamp(1, total_pages);
     let start = (page - 1) * page_size;
-    let entries = visible.into_iter().skip(start).take(page_size).collect();
+    let entries = visible[start..total.min(start + page_size)].to_vec();
     EntryPage {
         folder: folder.to_string(),
         entries,
-        file_types,
+        file_types: file_types.to_vec(),
         page,
         page_size,
         total,
@@ -372,14 +487,12 @@ fn view_entries(
         || filters.max_bytes.is_some()
         || filters.from.is_some()
         || filters.through.is_some();
+    let suffix = format!(".{ext}");
     let matches = |entry: &ArchiveEntry| {
         let date = entry.modified.as_deref().and_then(|s| s.get(..10));
         (!constrained || !entry.is_directory)
             && (query.is_empty() || leaf_name(&entry.path).to_lowercase().contains(&query))
-            && (ext.is_empty()
-                || leaf_name(&entry.path)
-                    .to_lowercase()
-                    .ends_with(&format!(".{ext}")))
+            && (ext.is_empty() || leaf_name(&entry.path).to_lowercase().ends_with(&suffix))
             && filters
                 .min_bytes
                 .is_none_or(|n| entry.size.is_some_and(|size| size >= n))
@@ -634,6 +747,7 @@ mod tests {
     fn frontend_archive_contract_uses_camel_case_fields() {
         let item = entry("file.txt".to_string(), false, 2);
         let document = ArchiveDocument {
+            nested: false,
             path: "/tmp/test.zip".to_string(),
             name: "test.zip".to_string(),
             engine_version: "7-Zip test".to_string(),
@@ -674,7 +788,7 @@ mod tests {
                 "encrypted": false,
                 "skippedLinks": 0,
                 "comment": null,
-                "canModify": true,
+                "canModify": true, "nested":false,
                 "volumeCount": 1
             })
         );
@@ -908,6 +1022,46 @@ mod tests {
             "archive_changed"
         );
         assert_eq!(fs::read(&path).unwrap(), b"two");
+    }
+
+    #[test]
+    fn cache_tracks_listing_identity_and_nested_tabs_are_read_only() {
+        let store = ArchiveStore::default();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_string_lossy();
+        let load = |name: &str| {
+            store.install_for_test(
+                file.path().into(),
+                (0..350)
+                    .map(|n| entry(format!("{name}{n:03}.txt"), false, 5))
+                    .collect(),
+            )
+        };
+        let page = |n| {
+            store
+                .page(
+                    &path,
+                    "",
+                    "",
+                    &SearchFilters::default(),
+                    "",
+                    SortKey::Name,
+                    false,
+                    n,
+                    100,
+                    true,
+                )
+                .unwrap()
+        };
+        load("a");
+        assert_eq!(page(1).entries[0].path, "a000.txt");
+        assert_eq!(page(3).entries[0].path, "a200.txt");
+        load("b");
+        assert_eq!(page(3).entries[0].path, "b200.txt");
+        store.mark_nested(file.path()).unwrap();
+        assert!(store.rewrite(file.path()).is_err());
+        store.release(&path).unwrap();
+        assert!(store.1.lock().unwrap().is_none());
     }
 
     #[test]

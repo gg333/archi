@@ -5,6 +5,8 @@ mod jobs;
 pub mod safe_paths;
 mod settings;
 mod shell_requests;
+pub mod update_bundle;
+mod updates;
 
 /// Keeps Quit and window close from silently abandoning a running archive job.
 mod quit_guard {
@@ -302,6 +304,7 @@ pub(crate) mod app_menu {
         let new_tab = item("new-tab", "Open in New Tab…", Some("CmdOrCtrl+T"))?;
         let close_archive = item("close-archive", "Close Tab", Some("CmdOrCtrl+W"))?;
         let extract = item("extract", "Extract…", Some("CmdOrCtrl+E"))?;
+        let checksum = item("checksum", "Checksums…", Some("CmdOrCtrl+Shift+K"))?;
         let test = item("test", "Test Archive", Some("CmdOrCtrl+Shift+T"))?;
         let add_files = item("add-files", "Add Files…", None)?;
         let add_folder = item("add-folder", "Add Folder…", None)?;
@@ -323,7 +326,8 @@ pub(crate) mod app_menu {
         if let Some(MenuItemKind::Submenu(application)) = menu.items()?.into_iter().next() {
             application.remove_at(0)?;
             application.insert(&about, 0)?;
-            application.insert_items(&[&settings, &separator()?], 2)?;
+            let updates = item("updates", "Check for Updates…", None)?;
+            application.insert_items(&[&updates, &settings, &separator()?], 2)?;
         }
         if let Some(MenuItemKind::Submenu(help)) = menu.get(HELP_SUBMENU_ID) {
             #[cfg(not(target_os = "macos"))]
@@ -331,6 +335,11 @@ pub(crate) mod app_menu {
                 help.remove_at(0)?;
                 help.append(&about)?;
             }
+            help.append(&item(
+                "shortcuts",
+                "Keyboard Shortcuts",
+                Some("CmdOrCtrl+/"),
+            )?)?;
             help.append(&MenuItem::with_id(
                 app,
                 WEBSITE_ID,
@@ -374,6 +383,7 @@ pub(crate) mod app_menu {
             &[
                 &extract,
                 &test,
+                &checksum,
                 &separator()?,
                 &add_files,
                 &add_folder,
@@ -404,6 +414,21 @@ pub(crate) mod app_menu {
         let Some(state) = app.try_state::<AppMenu>() else {
             return;
         };
+        if let Some(window) = app
+            .get_webview_window("preferences")
+            .filter(|w| w.is_focused().unwrap_or(false))
+        {
+            match id {
+                "close-archive" => {
+                    let _ = window.close();
+                }
+                "updates" => {
+                    let _ = window.emit("preferences-updates", ());
+                }
+                _ => {}
+            }
+            return;
+        }
         if id == WEBSITE_ID {
             let _ = crate::commands::platform_open(Path::new(WEBSITE));
         } else if let Some(index) = id.strip_prefix(RECENT_PREFIX) {
@@ -497,18 +522,33 @@ pub fn run() {
     use tauri::Manager;
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED
+                        | tauri_plugin_window_state::StateFlags::FULLSCREEN,
+                )
+                .build(),
+        )
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(jobs::JobManager::default())
         .manage(browser::ArchiveStore::default())
+        .manage(commands::TemporaryCopies::default())
         .menu(app_menu::build)
         .on_menu_event(|app, event| app_menu::handle_event(app, event.id().as_ref()))
         .setup(|app| {
             app.manage(settings::LocalData::initialize(app.handle())?);
+            safe_paths::recovery::initialize(app.path().app_config_dir()?.join("Recovery"))?;
+            let mut report = safe_paths::recovery::recover();
             if let Err(error) = safe_paths::cleanup_stale_staging() {
-                eprintln!("Stale extraction cleanup failed: {error}");
+                report.pending.push(error.message);
             }
+            app.manage(std::sync::Mutex::new(report));
             match app.path().app_cache_dir() {
                 Ok(cache) => {
                     // Copies made for Open, Quick Look, and drag-out do not outlive the session.
@@ -526,6 +566,12 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::recovery_status,
+            updates::check_update,
+            updates::install_update,
+            commands::archive_checksum,
+            commands::prepare_nested,
+            commands::discard_temporary_copy,
             commands::open_archive,
             commands::start_extract,
             commands::open_archive_entry,
@@ -545,6 +591,7 @@ pub fn run() {
             commands::job_status,
             commands::open_destination,
             commands::cancel_job,
+            commands::open_preferences,
             commands::get_settings,
             commands::save_settings,
             commands::reset_settings,
@@ -589,6 +636,15 @@ pub fn run() {
                 macos_services::open_documents(paths);
             }
         }
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } if label == "main" => {
+            if let Some(settings) = handle.get_webview_window("preferences") {
+                let _ = settings.destroy();
+            }
+        }
         tauri::RunEvent::Exit => {
             if let Ok(cache) = handle.path().app_cache_dir() {
                 let _ = safe_paths::cleanup_stale_previews(
@@ -599,6 +655,29 @@ pub fn run() {
         }
         tauri::RunEvent::ExitRequested { api, .. } if !quit_guard::allow_exit(handle) => {
             api.prevent_exit();
+        }
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } if label == "preferences" => {
+            use tauri::Emitter;
+            let _ = handle.emit_to("main", "preferences-closed", ());
+        }
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::CloseRequested { api, .. },
+            ..
+        } if label == "preferences" => {
+            let jobs = handle.state::<jobs::JobManager>();
+            if jobs
+                .status()
+                .ok()
+                .flatten()
+                .is_some_and(|job| job.operation == "update")
+            {
+                api.prevent_close();
+            }
         }
         tauri::RunEvent::WindowEvent {
             event: tauri::WindowEvent::CloseRequested { api, .. },

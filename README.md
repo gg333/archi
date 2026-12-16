@@ -11,18 +11,22 @@
 <p align="center">
   <a href="https://gg333.github.io/archi/"><strong>Website</strong></a>
   ·
-  <a href="https://github.com/gg333/archi/releases/download/v0.8.0/Archi_0.8.0_universal.dmg"><strong>Download Archi 0.8.0 for Mac</strong></a>
+  <a href="https://github.com/gg333/archi/releases/download/v0.9.0/Archi_0.9.0_universal.dmg"><strong>Download Archi 0.9.0 for Mac</strong></a>
 </p>
 
 <p align="center">
-  <img src="website/assets/archi-080.png" width="980" alt="Archi 0.8.0 showing two tabs and a sample PDF in the Inspector">
+  <img src="website/assets/archi-090.png" width="980" alt="Archi 0.9.0 showing two tabs and a sample PDF in the Inspector">
 </p>
 
 Archi makes it easy to open, create, inspect, test, modify, and safely extract
 archives without sending your files anywhere. It runs locally and uses the
 bundled 7-Zip 26.02 engine for archive operations.
 
-## New in 0.8.0
+## Highlights
+
+Archi 0.9.0 adds per-file extraction review, disk-space checks, automatic rollback and restart recovery, nested browsing, copying between tabs, SHA-256 and SHA-512 verification, and a redesigned Settings window. Press ⌘/ to explore shortcuts. Update checks are optional. See the [release notes](docs/RELEASE_NOTES.md) and [release checklist](docs/RELEASE_CHECKLIST.md).
+
+## Previously in 0.8.0
 
 The [release notes](docs/RELEASE_NOTES.md) cover tabs, batch extraction and testing, multi-item drag-out, advanced search, custom columns and the Inspector.
 

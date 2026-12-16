@@ -1,6 +1,6 @@
 [package]
 name = "archive-app"
-version = "0.8.0"
+version = "0.9.0"
 description = "A local-first cross-platform archive manager"
 authors = ["Nitivar"]
 license = "MIT"
@@ -21,16 +21,29 @@ cc = "=1.4.5"
 sha2 = "=0.11.0"
 
 [dependencies]
+libc = "=0.2.189"
+# macOS uses tar.gz directly. Leave the optional Windows ZIP installer disabled.
+tauri-plugin-updater = { version = "=2.12.0", default-features = false, features = ["rustls-tls", "system-proxy"] }
+flate2 = "=1.1.9"
+plist = "=1.10.0"
+tar = "=0.4.47"
+tauri-plugin-window-state = "=2.4.1"
+sha2 = "=0.11.0"
+fs2 = "=0.4.3"
 tauri = { version = "=2.11.5", features = [] }
 tauri-plugin-dialog = "=2.7.3"
 tauri-plugin-notification = "=2.4.0"
 tauri-plugin-drag = "=2.1.1"
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 tempfile = "=3.27.0"
 unicode-normalization = "=0.1.25"
 zeroize = "=1.9.0"
 zstd = "=0.14.3"
+
+[dev-dependencies]
+base64 = "=0.22.1"
+minisign-verify = "=0.2.5"
 
 [patch.crates-io]
 # Tauri's GTK3 stack still requires glib 0.18. This local copy backports

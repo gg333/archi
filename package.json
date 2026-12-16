@@ -1,7 +1,7 @@
 {
   "name": "archive-app",
   "private": true,
-  "version": "0.8.0",
+  "version": "0.9.0",
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@11.1.2",
@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "bundle:macos": "pnpm notices && tauri build --bundles dmg",
     "release:macos": "pnpm notices && node scripts/check-macos-release.mjs && tauri build --bundles dmg",
+    "update:macos": "node scripts/prepare-macos-update.mjs",
     "verify:macos": "node scripts/verify-macos-release.mjs",
     "notices": "node scripts/generate-third-party-notices.mjs",
     "tauri": "tauri"

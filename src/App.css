@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -353,8 +353,8 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .properties-dialog dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="dark"] {
+    color-scheme: dark;
     --background: #17191d;
     --surface: #22252b;
     --surface-subtle: #1c1f24;
@@ -396,7 +396,6 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
     --shadow-color-soft: rgb(0 0 0 / 18%);
     --shadow-color-medium: rgb(0 0 0 / 38%);
     --shadow-color-strong: rgb(0 0 0 / 55%);
-  }
 }
 
 @media (prefers-contrast: more) {
@@ -694,3 +693,6 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .advanced-search label { display: inline-flex; align-items: center; gap: 5px; color: var(--text-secondary-strong); }
 .advanced-search select { min-width: 116px; height: 26px; }
 .batch-results > div:first-child { position: sticky; top: -4px; background: var(--surface-subtle); padding: 3px 0; }
+
+.recovery-banner > div { min-width: 0; overflow-wrap: anywhere; max-height: 22vh; overflow-y: auto; }
+.recovery-banner > button { flex-shrink: 0; }

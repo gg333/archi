@@ -29,6 +29,7 @@ export function extractArchive(
   maxExpandedBytes = 10 * 1024 ** 3,
   allowUnbounded = false,
   enclose = false,
+  decisions?: import("./types").Decisions,
 ): Promise<ExtractResult> {
   return invoke("start_extract", {
     path,
@@ -38,9 +39,14 @@ export function extractArchive(
     password,
     maxExpandedBytes,
     allowUnbounded,
-    enclose,
+    enclose, decisions,
   });
 }
+
+export const prepareNested = (path:string,entry:string,password?:string) => invoke<string>("prepare_nested",{path,entry,password});
+export const archiveChecksum = (path:string) => invoke<[string,string]>("archive_checksum",{path});
+export const checkUpdate = () => invoke<string|null>("check_update");
+export const installUpdate = (version:string) => invoke<void>("install_update",{version});
 
 export function openArchiveEntry(
   path: string,
@@ -138,8 +144,9 @@ export function releaseArchive(path: string): Promise<void> {
   return invoke("release_archive", { path });
 }
 
-export function prepareArchiveSelection(path: string, entries: string[], password?: string): Promise<string[]> {
-  return invoke("prepare_archive_selection", { path, entries, password });
+export const discardTemporaryCopy=(path:string)=>invoke<void>("discard_temporary_copy",{path});
+export function prepareArchiveSelection(path: string, entries: string[], password?: string, transfer?:boolean): Promise<string[]> {
+  return invoke("prepare_archive_selection", { path, entries, password,transfer });
 }
 
 export function entryPage(
@@ -190,6 +197,8 @@ export function archiveChanged(path: string): Promise<boolean> {
 export function entryIcons(keys: string[]): Promise<Record<string, string>> {
   return invoke("entry_icons", { keys });
 }
+
+export const openPreferences=(updates=false)=>invoke<void>("open_preferences",{updates});
 
 export function getSettings(): Promise<Settings> {
   return invoke("get_settings");
@@ -266,10 +275,19 @@ export function archiveError(error: unknown): ArchiveError {
     "code" in error &&
     "message" in error
   ) {
+    if (error.code === "recovery_pending") {
+      window.dispatchEvent(new CustomEvent("archi-recovery", { detail: error.message }));
+    }
     return error as ArchiveError;
   }
   return {
     code: "unexpected_error",
     message: error instanceof Error ? error.message : String(error),
   };
+}
+
+export type RecoveryReport = { rolledBack: number; cleaned: number; pending: string[] };
+
+export function recoveryStatus(retry: boolean): Promise<RecoveryReport> {
+  return invoke("recovery_status", { retry });
 }

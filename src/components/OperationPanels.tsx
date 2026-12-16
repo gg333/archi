@@ -5,14 +5,16 @@ import { Modal } from "./Modal";
 export function JobShelf({ job, onCancel }: { job: JobSnapshot; onCancel: () => void }) {
   // Listing an archive reports no percentage, and some extractions have no total to measure against.
   const indeterminate = job.percent === 0 && (job.operation === "open" || job.totalBytes === 0);
-  const title = job.operation === "open" ? "Opening" : capitalize(job.operation);
+  const title = {open:"Opening",extract:"Extracting",create:"Creating",modify:"Saving",test:"Testing",checksum:"Calculating checksums",update:"Updating"}[job.operation];
+  const secondsLeft=job.phase==="running" && job.bytesPerSecond>0 && job.elapsedMs>2000
+    ? Math.ceil((job.totalBytes-job.processedBytes)/job.bytesPerSecond) : 0;
   return (
     <section className="job-shelf" aria-label={`${job.operation} progress`}>
-      <div className="job-heading"><strong>{title} · {capitalize(job.phase)}</strong>{!indeterminate && <span>{job.percent}%</span>}</div>
-      {indeterminate ? <progress aria-label="Working" /> : <progress max="100" value={job.percent}>{job.percent}%</progress>}
-      <div className="job-details" aria-live="polite">
+      <div className="job-heading" aria-live="polite"><strong>{title} · {capitalize(job.phase)}</strong>{!indeterminate && <span>{job.percent}%</span>}</div>
+      {indeterminate ? <progress aria-label="Working" /> : <progress aria-label={title} max="100" value={job.percent}>{job.percent}%</progress>}
+      <div className="job-details">
         <span>{job.currentEntry ?? (indeterminate ? "Reading the archive…" : `${formatBytes(job.processedBytes)} of ${formatBytes(job.totalBytes)}`)}</span>
-        <span>{formatDuration(job.elapsedMs)}{indeterminate ? "" : ` · ${formatBytes(job.bytesPerSecond)}/s`}{job.warningCount ? ` · ${job.warningCount} ${job.warningCount === 1 ? "warning" : "warnings"}` : ""}</span>
+        <span>{secondsLeft>0&&"About "+formatDuration(secondsLeft*1000)+" left · "}{formatDuration(job.elapsedMs)}{indeterminate ? "" : ` · ${formatBytes(job.bytesPerSecond)}/s`}{job.warningCount ? ` · ${job.warningCount} ${job.warningCount === 1 ? "warning" : "warnings"}` : ""}</span>
         {job.cancellable && <button className="cancel-button" onClick={onCancel}>Cancel</button>}
       </div>
     </section>

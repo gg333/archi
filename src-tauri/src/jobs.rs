@@ -202,6 +202,14 @@ impl JobControl {
         }
     }
 
+    pub(crate) fn begin_commit(&self) -> Result<(), ArchiveError> {
+        self.phase.store(COMMITTING, Ordering::SeqCst);
+        if self.cancelled() {
+            return Err(cancelled_error());
+        }
+        Ok(())
+    }
+
     fn prepare_stage(&self) {
         self.phase.store(STARTING, Ordering::SeqCst);
         if let Ok(mut progress) = self.progress.lock() {
@@ -223,7 +231,7 @@ impl JobControl {
         }
     }
 
-    fn update_processed(&self, processed: u64) -> Result<(), ArchiveError> {
+    pub(crate) fn update_processed(&self, processed: u64) -> Result<(), ArchiveError> {
         if self.cancelled() {
             return Err(cancelled_error());
         }

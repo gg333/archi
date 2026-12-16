@@ -50,9 +50,16 @@ export function useColumns(sort: SortKey, descending: boolean, onSort: (key: Sor
   const header = <thead onContextMenu={event => { event.preventDefault(); edit(true); }}><tr>
     {columns.map(key => {
       const sortable = key !== "method" && key !== "encrypted" && key !== "crc";
-      return <th key={key} style={{width: widths[key]}} aria-sort={key === sort ? descending ? "descending" : "ascending" : undefined}>
+      return <th key={key} aria-label={titles[key]} style={{width: widths[key]}} aria-sort={key === sort ? descending ? "descending" : "ascending" : undefined}>
         {sortable ? <button className="sort-button" onClick={() => onSort(key)}>{titles[key]}{key === sort && (descending ? " ↓" : " ↑")}</button> : titles[key]}
-        <span className="resize-column" title="Drag to resize. Double-click to reset." onDoubleClick={() => set({...config, widths:{...widths,[key]:defaults[key]}})}
+        <span className="resize-column" role="separator" aria-label={titles[key]+" column width"} aria-orientation="vertical"
+          aria-valuenow={widths[key]} aria-valuemin={68} aria-valuemax={900} tabIndex={0}
+          onKeyDown={event=>{
+            if(event.key!=="ArrowRight"&&event.key!=="ArrowLeft")return;
+            event.preventDefault();
+            const width=Math.max(68,Math.min(900,widths[key]+(event.key==="ArrowRight"?12:-12)));
+            set({...config,widths:{...widths,[key]:width}});
+          }} title="Drag to resize. Double-click to reset." onDoubleClick={() => set({...config, widths:{...widths,[key]:defaults[key]}})}
           onPointerDown={event => {
             if (event.button !== 0) return;
             const handle = event.currentTarget;
@@ -67,7 +74,7 @@ export function useColumns(sort: SortKey, descending: boolean, onSort: (key: Sor
       </th>;
     })}
   </tr></thead>;
-  return { columns, header, dialog, editing, customize: () => edit(true), width: columns.reduce((n,k) => n + widths[k], 0) };
+  return { reload:()=>set(readColumns()), reset:()=>set(standard), columns, header, dialog, editing, customize: () => edit(true), width: columns.reduce((n,k) => n + widths[k], 0) };
 }
 
 export function SearchPanel({ filters, change }: { filters: SearchFilters; change: (next: SearchFilters) => void }) {
@@ -101,9 +108,11 @@ export function Inspector({ archive, entry, test, preview, bytes, count, disable
     Format: archive.name.match(/(?:tar\.)?[^.]+$/i)?.[0].toUpperCase() ?? "—",
     Files: archive.entryCount - archive.folderCount, Folders: archive.folderCount,
     Expanded: bytes(archive.totalBytes), Packed: packed == null ? "—" : bytes(packed),
-    Savings: packed == null || !archive.totalBytes ? "—" : ((1 - packed / archive.totalBytes) * 100).toFixed(1) + "%",
+    ...(packed!=null&&packed>archive.totalBytes
+      ? {"Archive overhead":bytes(packed-archive.totalBytes)}
+      : {Savings:packed==null||!archive.totalBytes?"—":((1-packed/archive.totalBytes)*100).toFixed(1)+"%"}),
     Encrypted: archive.encrypted ? "Yes" : "No", Volumes: archive.volumeCount,
-    "Integrity test": test ?? "Not tested this session", Location: archive.path,
+    "Integrity test": test ?? "Not tested this session", Location: archive.nested?"Temporary read-only copy":archive.path,
   };
   return <aside className="inspector" aria-label="Inspector">
     <strong>{entry ? "Selection" : count > 1 ? count + " selected" : archive.name}</strong>

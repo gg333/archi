@@ -1,7 +1,7 @@
 # Archi security design
 
 This document describes the security boundaries and extraction controls in
-Archi 0.8.x. It is a description of the current implementation, not a claim of formal verification or an independent
+Archi 0.9.x. It is a description of the current implementation, not a claim of formal verification or an independent
 security audit.
 
 Report suspected vulnerabilities privately as described in
@@ -99,14 +99,24 @@ flowchart LR
 8. **Preflight the destination.** Archi resolves conflicts before installation,
    refuses to replace the source archive, and applies the selected Ask, Replace,
    Skip, or Keep Both policy.
-9. **Install files.** Each validated regular file is moved from staging to its
-   final name with a rename that refuses to replace an existing file.
-   Replacement first moves the existing file to a backup and restores it if the
-   move fails. When a rename is not possible, the file is copied to a temporary
-   file beside its destination and then given its final name.
+9. **Install files.** Archi prepares files and new directories in a hidden workspace on the destination volume. The owner-only application recovery directory holds a locked record of the workspace and relative paths. Archi writes and synchronizes the installation plan and a SHA-256 checksum before changing destination names. Reviewed replacements are checked against their expected fingerprints. macOS exchanges names where supported. Otherwise Archi moves the old file aside before installing the new one.
 
-Creating the destination directory itself may occur before the final commit,
-but archive payload files are not installed until the preceding checks pass.
+### Rollback and restart
+
+Archi synchronizes the affected directories, renames the pending plan to committed and synchronizes that decision before removing originals. A failure before commit triggers reverse-order rollback. Startup and **Retry Recovery** skip live jobs and repeat unfinished rollback or committed cleanup. A second interruption during rollback can be retried. The local record controls recovery. Archi does not load recovery instructions from the removable drive.
+
+Recovery checks for changes to the workspace, file identities, contents of newly installed files and directory contents. It refuses to follow symlinks or remove a new directory containing unrelated items. If a record is damaged, a volume is unavailable or a file no longer matches, Archi retains available copies for review. A checksum detects accidental changes to a recorded plan. It does not authenticate against an attacker with the user's privileges.
+
+Interruption tests cover process death and controlled volume removal. File-by-file publication is visible to other programs, and filesystem checks and changes are separate calls. Concurrent writers and physical storage failure remain risks. Each operation in a batch has its own commit decision.
+
+### Update trust
+
+The Rust updater reads the fixed GitHub manifest URL and accepts only the
+versioned Archi package URL. The Tauri plugin verifies package bytes against
+the embedded public key. Archi checks the signed bundle identifier and version
+before calling the installer. Publishing requires a Developer ID signature,
+stapling, a universal binary and the separate updater signing key. The release
+helper verifies the generated signature and rejects a modified copy.
 
 ### Where staging lives
 
@@ -123,11 +133,7 @@ rejected in step 2.
 
 ### Filesystems without an exclusive rename
 
-exFAT and FAT volumes cannot rename a file while refusing to replace an existing
-one. On those volumes Archi checks that the final name is free and then renames.
-The check and the rename are not atomic, so a file created at that exact name by
-another program in between would be replaced. The preflight in step 8 has
-already established that the name was free moments earlier.
+Where exclusive rename is unsupported, Archi reserves a vacant name with exclusive creation before renaming over its reservation. Another writer can still race the final rename, and a crash between those steps can leave an empty reservation. Recovery avoids deleting a file whose identity it cannot verify.
 
 ### One-step extraction from Finder
 
@@ -152,17 +158,14 @@ handled from Finder without being opened are used for that operation only.
 A new archive is built in a staging directory on the output's volume, tested,
 listed, validated, and then moved to its final name. An existing file at the
 chosen name is replaced only when the system save panel confirmed it. An
-existing split-volume set is replaced only after a separate confirmation: every
-numbered part of the old set is moved aside first and restored if the new set
-cannot be installed.
+existing split-volume set is replaced only after a separate confirmation: old parts remain available in the workspace until the whole new set is committed.
 
 Add, delete, rename, and comment operations work on a temporary copy beside the
 source archive. Archi records the source fingerprint, validates the rewritten
 archive, and refuses replacement if the source changed meanwhile. Commit keeps
 a backup, replaces by rename, synchronizes the new archive and its parent
 directory, and restores the original when replacement cannot be made durable.
-If recovery cannot be completed automatically, the error reports the path of
-the recoverable rewritten archive. A cancelled modification deletes its
+If validation fails, the error can identify a retained rewrite candidate. An interrupted installation uses the same rollback and restart logic as extraction. A cancelled modification deletes its
 temporary copy.
 
 Items are added beneath the archive folder being browsed. Because the engine
@@ -256,7 +259,7 @@ stale as the code changes.
 | Link exclusion and hard links written as copies | `without_links`, `hard_link_target` in [`commands.rs`](../src-tauri/src/commands.rs); `materialize_hard_links` in [`safe_paths.rs`](../src-tauri/src/safe_paths.rs) | `hard_links_are_extracted_as_their_own_copies`, `tarballs_are_browsed_and_extracted_without_their_links` in `commands.rs`; `rejects_links_created_in_staging` in `security.rs` |
 | Literal entry selection through a list file | `prepare_extraction`, `extract_switches` in [`archive.rs`](../src-tauri/src/archive.rs) | [`security_hotfix.rs`](../src-tauri/tests/security_hotfix.rs); `tarballs_are_browsed_and_extracted_without_their_links` in `commands.rs` |
 | Mid-extraction output monitoring and process termination | `run_extract`, `JobControl::wait` in [`jobs.rs`](../src-tauri/src/jobs.rs); `enforce_staging_limits` in [`safe_paths.rs`](../src-tauri/src/safe_paths.rs) | `extraction_limits_use_actual_files_and_reject_deep_paths` in `safe_paths.rs`; `child_process_can_be_cancelled` in `archive.rs` |
-| Staging placement, crash cleanup, and move-into-place installation | `StagingDirectory::create_near`, `cleanup_stale_staging`, `commit_staging`, `install_file` in [`safe_paths.rs`](../src-tauri/src/safe_paths.rs) | `staged_files_are_moved_into_place_and_staging_beside_a_target_is_cleaned_up` in `safe_paths.rs`; [`security.rs`](../src-tauri/tests/security.rs) |
+| Staging placement, crash cleanup, and move-into-place installation | `StagingDirectory::create_near`, `cleanup_stale_staging`, `commit_staging`, `recovery::Transaction` in [`safe_paths.rs`](../src-tauri/src/safe_paths.rs) | `staged_files_are_moved_into_place_and_staging_beside_a_target_is_cleaned_up` in `safe_paths.rs`; [`security.rs`](../src-tauri/tests/security.rs) |
 | Password transport | `spawn_command`, `write_password` in [`archive.rs`](../src-tauri/src/archive.rs) | `rejects_passwords_in_process_arguments`, `accepts_passwords_that_appear_in_arguments_or_archive_names`, `encrypted_round_trip_uses_stdin_password` in `archive.rs` |
 | Atomic, recoverable archive rewrite | `ArchiveRewrite` in [`safe_paths.rs`](../src-tauri/src/safe_paths.rs) | `archive_rewrite_replaces_atomically_and_detects_external_changes` in `safe_paths.rs` |
 | Additions into an archive folder and replacement rules | `prepare_addition`, `relocate_plan` in [`archive.rs`](../src-tauri/src/archive.rs); `check_addition` in [`commands.rs`](../src-tauri/src/commands.rs) | `additions_land_in_the_chosen_folder_and_replace_only_when_confirmed` in `commands.rs` |

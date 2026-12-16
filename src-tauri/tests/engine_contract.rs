@@ -482,3 +482,55 @@ fn benchmarks_creation_listing_testing_and_extraction() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+#[ignore = "Large ZIP64 round-trip uses more than 4 GiB of temporary space"]
+fn zip64_payload_round_trip() {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let root = tempfile::tempdir().unwrap();
+    assert!(
+        fs2::available_space(root.path()).unwrap() > 10 * 1024_u64.pow(3),
+        "The large-file test requires 10 GiB of free space."
+    );
+    let source = root.path().join("payload.bin");
+    let archive = root.path().join("payload.zip");
+    let destination = root.path().join("expanded");
+    let mut input = fs::File::create(&source).unwrap();
+    let boundary = 1u64 << 32;
+    input.seek(SeekFrom::Start(boundary - 4)).unwrap();
+    input.write_all(b"zip64-ok").unwrap();
+    drop(input);
+    let engine = bundled_engine().unwrap();
+    let plan = prepare_creation(std::slice::from_ref(&source), &archive).unwrap();
+    let started = Instant::now();
+    create_archive(
+        &engine,
+        &archive,
+        &plan,
+        ArchiveFormat::Zip,
+        CompressionLevel::Fast,
+        None,
+        None,
+    )
+    .unwrap();
+    let entries = list_archive(&engine, &archive, None).unwrap();
+    assert_eq!(entries[0].size, Some(boundary + 4));
+    test_archive(&engine, &archive, None).unwrap();
+    let stage = root.path().join("stage");
+    extract_archive(&engine, &archive, &stage, None).unwrap();
+    let installed = archive_app_lib::safe_paths::commit_staging(
+        &stage,
+        &destination,
+        &archive,
+        archive_app_lib::safe_paths::ConflictPolicy::Ask,
+    )
+    .unwrap();
+    assert_eq!(installed.files_extracted, 1);
+    let mut output = fs::File::open(destination.join("payload.bin")).unwrap();
+    assert_eq!(output.metadata().unwrap().len(), boundary + 4);
+    output.seek(SeekFrom::Start(boundary - 4)).unwrap();
+    let mut marker = [0; 8];
+    output.read_exact(&mut marker).unwrap();
+    assert_eq!(&marker, b"zip64-ok");
+    eprintln!("ZIP64 4 GiB + 4 bytes round trip {:?}", started.elapsed());
+}

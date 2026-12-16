@@ -208,6 +208,8 @@ pub struct ArchiveEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiveError {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<crate::safe_paths::FileConflict>,
     pub code: String,
     pub message: String,
 }
@@ -215,6 +217,7 @@ pub struct ArchiveError {
 impl ArchiveError {
     pub(crate) fn new(code: &str, message: impl Into<String>) -> Self {
         Self {
+            conflicts: Vec::new(),
             code: code.to_string(),
             message: message.into(),
         }
@@ -2150,6 +2153,93 @@ mod tests {
             "archive engine contract"
         );
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn nested_archive_transfer_between_different_passwords() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let engine = bundled_engine().unwrap();
+        let source = root.join("secret.txt");
+        let original = root.join("keep.txt");
+        fs::write(&source, "secret payload").unwrap();
+        fs::write(&original, "keep").unwrap();
+        let inner = root.join("inner.7z");
+        let outer = root.join("outer.zip");
+        let dest = root.join("destination.7z");
+        for (input, output, format, password) in [
+            (&source, &inner, ArchiveFormat::SevenZip, "inner-password"),
+            (&inner, &outer, ArchiveFormat::Zip, "outer-password"),
+            (&original, &dest, ArchiveFormat::SevenZip, "target-password"),
+        ] {
+            let plan = prepare_creation(std::slice::from_ref(input), output).unwrap();
+            create_archive(
+                &engine,
+                output,
+                &plan,
+                format,
+                CompressionLevel::Normal,
+                None,
+                Some(password),
+            )
+            .unwrap();
+        }
+        let before = fs::read(&outer).unwrap();
+        let stage = crate::safe_paths::StagingDirectory::create().unwrap();
+        let path = stage.path().to_owned();
+        extract_entries(
+            &engine,
+            &outer,
+            &path,
+            &["inner.7z".into()],
+            Some("outer-password"),
+        )
+        .unwrap();
+        let nested = path.join("inner.7z");
+        assert!(list_archive(&engine, &nested, Some("outer-password")).is_err());
+        let entries = list_archive(&engine, &nested, Some("inner-password")).unwrap();
+        assert_eq!(entries[0].path, "secret.txt");
+        let transfer = path.join("transfer");
+        extract_entries(
+            &engine,
+            &nested,
+            &transfer,
+            &["secret.txt".into()],
+            Some("inner-password"),
+        )
+        .unwrap();
+        let rewrite = crate::safe_paths::ArchiveRewrite::create(&dest).unwrap();
+        let plan = prepare_addition(&[transfer.join("secret.txt")], &dest, "").unwrap();
+        create_archive(
+            &engine,
+            rewrite.path(),
+            &plan,
+            ArchiveFormat::SevenZip,
+            CompressionLevel::Normal,
+            None,
+            Some("target-password"),
+        )
+        .unwrap();
+        test_archive(&engine, rewrite.path(), Some("target-password")).unwrap();
+        rewrite.commit().unwrap();
+        drop(stage);
+        assert!(!path.exists());
+        assert_eq!(fs::read(outer).unwrap(), before);
+        assert!(test_archive(&engine, &dest, Some("inner-password")).is_err());
+        let check = root.join("check");
+        extract_entries(
+            &engine,
+            &dest,
+            &check,
+            &["secret.txt".into(), "keep.txt".into()],
+            Some("target-password"),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read(check.join("secret.txt")).unwrap(),
+            b"secret payload"
+        );
+        assert_eq!(fs::read(check.join("keep.txt")).unwrap(), b"keep");
     }
 
     #[test]

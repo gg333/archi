@@ -38,7 +38,32 @@ pub(crate) struct TestResult {
 }
 
 #[tauri::command]
+pub(crate) async fn recovery_status(
+    app: tauri::AppHandle,
+    jobs: tauri::State<'_, JobManager>,
+    retry: bool,
+) -> Result<safe_paths::recovery::Report, ArchiveError> {
+    let jobs = jobs.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<std::sync::Mutex<safe_paths::recovery::Report>>();
+        let mut report = state.lock().unwrap_or_else(|e| e.into_inner());
+        if retry {
+            let control = jobs.start("recovery", 0)?;
+            control.begin_commit()?;
+            *report = safe_paths::recovery::recover();
+            if let Err(e) = safe_paths::cleanup_stale_staging() {
+                report.pending.push(e.message);
+            }
+        }
+        Ok(report.clone())
+    })
+    .await
+    .map_err(task_error)?
+}
+
+#[tauri::command]
 pub(crate) async fn open_archive(
+    app: tauri::AppHandle,
     jobs: tauri::State<'_, JobManager>,
     archives: tauri::State<'_, ArchiveStore>,
     data: tauri::State<'_, LocalData>,
@@ -48,6 +73,7 @@ pub(crate) async fn open_archive(
     let jobs = jobs.inner().clone();
     let archives = archives.inner().clone();
     let data = data.inner().clone();
+    let cache = preview_root(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         // Listing a large archive or tarball can take a while, so it runs as a job
         // the user can see and cancel.
@@ -66,7 +92,13 @@ pub(crate) async fn open_archive(
         let mut document =
             archives.install_version(path, data.engine_version().to_string(), entries, version)?;
         document.comment = archive::read_zip_comment(&archive_path).ok().flatten();
-        let _ = data.record_recent(&archive_path);
+        if archive_path.starts_with(&cache) {
+            archives.mark_nested(&archive_path)?;
+            document.nested = true;
+            document.can_modify = false;
+        } else {
+            let _ = data.record_recent(&archive_path);
+        }
         Ok(document)
     })
     .await
@@ -86,6 +118,7 @@ pub(crate) async fn start_extract(
     max_expanded_bytes: u64,
     allow_unbounded: bool,
     enclose: bool,
+    decisions: Option<HashMap<String, safe_paths::ConflictChoice>>,
 ) -> Result<ExtractResult, ArchiveError> {
     let jobs = jobs.inner().clone();
     let data = data.inner().clone();
@@ -96,6 +129,7 @@ pub(crate) async fn start_extract(
             let password = password.as_ref().map(|value| value.as_str());
             let archive_path = PathBuf::from(&path);
             let mut destination_path = PathBuf::from(&destination);
+            let source_version = crate::browser::fingerprint(&archive_path)?;
             let engine = data.engine_path();
             let listing = jobs::run_inspect(&control, engine, &archive_path, password)?;
             let archive_entries = listing.entries;
@@ -115,7 +149,9 @@ pub(crate) async fn start_extract(
                 allow_unbounded,
             )?;
             control.set_total_bytes(total);
+            safe_paths::ensure_space(&destination_path, total)?;
             let staging = StagingDirectory::create_near(&destination_path)?;
+            safe_paths::ensure_space(staging.path(), total)?;
             let outcome = jobs::run_extract(
                 &control,
                 engine,
@@ -132,6 +168,9 @@ pub(crate) async fn start_extract(
                     (!allow_unbounded).then_some(max_expanded_bytes),
                 )?;
             }
+            if crate::browser::fingerprint(&archive_path)? != source_version {
+                return Err(safe_paths::archive_changed());
+            }
             let CommitSummary {
                 files_extracted,
                 files_skipped,
@@ -141,11 +180,12 @@ pub(crate) async fn start_extract(
                     destination_path =
                         enclosing_destination(staging.path(), &destination_path, &archive_path)?;
                 }
-                safe_paths::commit_staging(
+                safe_paths::commit_with_decisions(
                     staging.path(),
                     &destination_path,
                     &archive_path,
                     conflict_policy,
+                    decisions.unwrap_or_default(),
                 )?
             };
             Ok(ExtractResult {
@@ -214,6 +254,47 @@ pub(crate) async fn open_archive_entry(
     .map_err(task_error)?
 }
 
+// Only scratch directories created by Archi during this session can be discarded via IPC.
+// Finder drag-outs stay available to other applications until the usual preview cleanup.
+#[derive(Default)]
+pub(crate) struct TemporaryCopies(std::sync::Mutex<HashMap<PathBuf, PathBuf>>);
+
+impl TemporaryCopies {
+    fn remember(&self, key: PathBuf, directory: PathBuf) {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, directory);
+    }
+
+    fn discard(&self, key: &Path) -> Result<(), ArchiveError> {
+        let directory = self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(key);
+        if let Some(directory) = directory {
+            if let Err(error) = fs::remove_dir_all(directory) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    return Err(ArchiveError::new(
+                        "cleanup_failed",
+                        format!("Could not clear temporary copies: {error}"),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn discard_temporary_copy(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<(), ArchiveError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<TemporaryCopies>().discard(Path::new(&path))
+    })
+    .await
+    .map_err(task_error)?
+}
+
 #[tauri::command]
 pub(crate) async fn prepare_archive_selection(
     app: tauri::AppHandle,
@@ -222,7 +303,11 @@ pub(crate) async fn prepare_archive_selection(
     path: String,
     entries: Vec<String>,
     password: Option<String>,
+    transfer: Option<bool>,
 ) -> Result<Vec<String>, ArchiveError> {
+    if transfer == Some(true) && app.state::<ArchiveStore>().changed(&path)? {
+        return Err(safe_paths::archive_changed());
+    }
     let roots = safe_paths::drag_roots(&entries)?;
     let limit = data.load()?.extraction_limit();
     let directory = safe_paths::preview_directory(&preview_root(&app)?)?;
@@ -239,6 +324,7 @@ pub(crate) async fn prepare_archive_selection(
         limit,
         false,
         false,
+        None,
     )
     .await?;
     let paths: Vec<_> = roots.iter().map(|p| payload.join(p)).collect();
@@ -252,11 +338,111 @@ pub(crate) async fn prepare_archive_selection(
             "Some items could not be copied safely. Use Extract to review the results.",
         ));
     }
-    let _ = directory.keep();
+    if transfer == Some(true) {
+        app.state::<TemporaryCopies>()
+            .remember(paths[0].clone(), directory.keep());
+    } else {
+        let _ = directory.keep();
+    }
     Ok(paths
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
         .collect())
+}
+
+#[tauri::command]
+pub(crate) async fn prepare_nested(
+    app: tauri::AppHandle,
+    jobs: tauri::State<'_, JobManager>,
+    data: tauri::State<'_, LocalData>,
+    archives: tauri::State<'_, ArchiveStore>,
+    path: String,
+    entry: String,
+    password: Option<String>,
+) -> Result<String, ArchiveError> {
+    if archives.changed(&path)? {
+        return Err(safe_paths::archive_changed());
+    }
+    let jobs = jobs.inner().clone();
+    let data = data.inner().clone();
+    let root = preview_root(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        prepare_preview_entry(jobs, data, path, entry, password, root, EntryCopy::Preview).map(
+            |file| {
+                if let Some(directory) = file.parent() {
+                    app.state::<TemporaryCopies>()
+                        .remember(file.clone(), directory.to_owned());
+                }
+                file.to_string_lossy().into_owned()
+            },
+        )
+    })
+    .await
+    .map_err(task_error)?
+}
+
+fn hash_file(file: &Path, control: &jobs::JobControl) -> Result<[String; 2], ArchiveError> {
+    use sha2::{Digest, Sha256, Sha512};
+    use std::io::Read;
+    let version = crate::browser::fingerprint(file)?;
+    let read_error = |e: std::io::Error| {
+        ArchiveError::new(
+            "checksum_failed",
+            format!("Could not read the archive: {e}"),
+        )
+    };
+    let mut input = fs::File::open(file).map_err(read_error)?;
+    let meta = input.metadata().map_err(read_error)?;
+    if !meta.is_file() || safe_paths::rewrite_fingerprint(&meta) != version {
+        return Err(safe_paths::archive_changed());
+    }
+    control.set_total_bytes(meta.len());
+    let mut buffer = vec![0; 256 * 1024];
+    let mut done = 0;
+    let mut short = Sha256::new();
+    let mut long = Sha512::new();
+    loop {
+        control.update_processed(done)?;
+        let len = input.read(&mut buffer).map_err(read_error)?;
+        if len == 0 {
+            break;
+        }
+        short.update(&buffer[..len]);
+        long.update(&buffer[..len]);
+        done += len as u64;
+    }
+    if crate::browser::fingerprint(file)? != version || done != meta.len() {
+        return Err(safe_paths::archive_changed());
+    }
+    Ok([hex_digest(&short.finalize()), hex_digest(&long.finalize())])
+}
+
+fn hex_digest(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(output, "{byte:02x}").unwrap();
+    }
+    output
+}
+
+#[tauri::command]
+pub(crate) async fn archive_checksum(
+    jobs: tauri::State<'_, JobManager>,
+    archives: tauri::State<'_, ArchiveStore>,
+    path: String,
+) -> Result<[String; 2], ArchiveError> {
+    let jobs = jobs.inner().clone();
+    let archives = archives.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let control = jobs.start("checksum", 0)?;
+        if archives.changed(&path)? {
+            return Err(safe_paths::archive_changed());
+        }
+        hash_file(Path::new(&path), &control)
+    })
+    .await
+    .map_err(task_error)?
 }
 
 #[tauri::command]
@@ -325,7 +511,21 @@ pub(crate) async fn create_archive(
             control.set_total_bytes(plan.total_bytes);
             let engine = data.engine_path();
             // Built beside the output so the finished archive is moved, not copied, into place.
+            let multiplier = if matches!(
+                format,
+                ArchiveFormat::TarGzip | ArchiveFormat::TarXz | ArchiveFormat::TarZstd
+            ) {
+                2
+            } else {
+                1
+            };
+            let estimate = plan
+                .total_bytes
+                .saturating_mul(multiplier)
+                .saturating_add(65536);
+            safe_paths::ensure_space(&output_path, estimate)?;
             let working = StagingDirectory::create_near(&output_path)?;
+            safe_paths::ensure_space(working.path(), estimate)?;
             let temporary = working.path().join(output_path.file_name().ok_or_else(|| {
                 ArchiveError::new("invalid_destination", "Archive output has no file name")
             })?);
@@ -444,6 +644,14 @@ pub(crate) async fn add_to_archive(
         )?;
         check_addition(&plan, &original_entries, replace_existing)?;
         control.set_total_bytes(plan.total_bytes);
+        safe_paths::ensure_space(
+            &archive_path,
+            plan.total_bytes.saturating_add(
+                archive_path
+                    .metadata()
+                    .map_or(0, |m| m.len().saturating_mul(2)),
+            ),
+        )?;
         let rewrite = archives.rewrite(&archive_path)?;
         let candidate = (|| {
             jobs::run_create(
@@ -745,10 +953,12 @@ pub(crate) async fn view_entry_paths(
 
 #[tauri::command]
 pub(crate) fn release_archive(
+    copies: tauri::State<'_, TemporaryCopies>,
     archives: tauri::State<'_, ArchiveStore>,
     path: String,
 ) -> Result<(), ArchiveError> {
-    archives.release(&path)
+    archives.release(&path)?;
+    copies.discard(Path::new(&path))
 }
 
 #[tauri::command]
@@ -770,6 +980,44 @@ pub(crate) fn archive_changed(
     path: String,
 ) -> Result<bool, ArchiveError> {
     archives.changed(&path)
+}
+
+#[tauri::command]
+pub(crate) async fn open_preferences(
+    app: tauri::AppHandle,
+    updates: bool,
+) -> Result<(), ArchiveError> {
+    use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder};
+    let failed = |error: tauri::Error| {
+        ArchiveError::new(
+            "preferences_failed",
+            format!("Could not open Settings. {error}"),
+        )
+    };
+    if let Some(existing) = app.get_webview_window("preferences") {
+        existing.unminimize().map_err(failed)?;
+        existing.show().map_err(failed)?;
+        existing.set_focus().map_err(failed)?;
+        if updates {
+            existing.emit("preferences-updates", ()).map_err(failed)?;
+        }
+        return Ok(());
+    }
+    let window =
+        WebviewWindowBuilder::new(&app, "preferences", WebviewUrl::App("index.html".into()))
+            .title("Archi Settings")
+            .inner_size(724., 498.)
+            .min_inner_size(620., 405.)
+            .initialization_script(if updates {
+                "window.__ARCHI_UPDATES__ = true;"
+            } else {
+                ""
+            })
+            .center()
+            .focused(true)
+            .build()
+            .map_err(failed)?;
+    window.set_focus().map_err(failed)
 }
 
 #[tauri::command]
@@ -1554,6 +1802,7 @@ fn prepare_preview_entry(
     control.set_total_bytes(total);
     let plan = archive::prepare_extraction(&selected, listing.layout)?;
     let staging = StagingDirectory::create()?;
+    safe_paths::ensure_space(staging.path(), total)?;
     jobs::run_extract(
         &control,
         data.engine_path(),
@@ -1603,6 +1852,25 @@ fn task_error(error: tauri::Error) -> ArchiveError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checksums_match_standard_vectors_and_cancel_cleanly() {
+        let job = JobManager::default();
+        let active = job.start("checksum", 0).unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        fs::write(file.path(), b"abc").unwrap();
+        let [short, long] = hash_file(file.path(), &active).unwrap();
+        assert_eq!(
+            short,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(long,"ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f");
+        assert!(job.cancel().unwrap());
+        assert_eq!(
+            hash_file(file.path(), &active).unwrap_err().code,
+            "cancelled"
+        );
+    }
 
     #[test]
     fn password_confirmation_selected_totals_and_expansion_limits_are_enforced() {

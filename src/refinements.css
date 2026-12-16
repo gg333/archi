@@ -1,0 +1,296 @@
+/* Window layout */
+.browser-content .folder-sidebar {
+  width: min(var(--left), 31vw);
+  max-width: 340px;
+  flex-shrink: 0;
+}
+.browser-content .inspector {
+  width: min(var(--right), 31vw);
+}
+.pane-divider {
+  position: relative;
+  z-index: 2;
+  cursor: col-resize;
+  flex: none;
+  width: 7px;
+  margin: 0 -3.5px;
+  touch-action: none;
+}
+.pane-divider:hover,
+.pane-divider:focus-visible {
+  background: var(--focus-ring);
+}
+button:focus-visible,
+[tabindex]:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+:root[data-density="compact"] .archive-list td {
+  padding-block: 4px;
+  font-size: 12px;
+}
+:root[data-density="roomy"] .archive-list td {
+  padding-block: 13px;
+}
+.welcome-toolbar {
+  gap: 8px;
+}
+.welcome-title {
+  padding-left: 70px;
+}
+.welcome-toolbar button,
+.recent-heading button {
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+  color: var(--accent-text);
+}
+.recent-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.recent-heading button {
+  font-size: 12px;
+  padding: 3px 8px;
+}
+.recent-list {
+  max-height: min(30vh, 240px);
+  overflow: auto;
+}
+.welcome-recents {
+  min-width: 0;
+}
+.archive-tabs .copy-target {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: var(--selection);
+}
+.transfer-handle {
+  flex-shrink: 0;
+  cursor: grab;
+  font-size: 12px;
+  padding: 2px 6px;
+  color: var(--accent-text);
+}
+.transfer-handle:active {
+  cursor: grabbing;
+}
+.status-bar > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context-menu,
+[role="menu"] {
+  max-height: calc(100vh - 88px);
+  overflow-y: auto;
+}
+.batch-results small {
+  color: var(--text-secondary-strong);
+  font-size: 12px;
+}
+.batch-results span:nth-child(3) {
+  flex: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.modal-card {
+  color: var(--text-primary);
+}
+.modal-card h2 {
+  font-size: 17px;
+  letter-spacing: -0.015em;
+}
+.modal-card p {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.modal-card [role="alert"] {
+  color: var(--danger-strong);
+}
+.modal-card select {
+  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.settings-dialog {
+  width: min(724px, calc(100vw - 38px));
+  padding: 0;
+  overflow: hidden;
+}
+.preferences {
+  display: grid;
+  grid-template-columns: 178px minmax(0, 1fr);
+  height: min(498px, calc(100vh - 54px));
+}
+.preferences nav {
+  padding: 18px 10px;
+  background: var(--sidebar);
+  border-right: 1px solid var(--separator);
+  overflow: auto;
+}
+.preferences nav button {
+  width: 100%;
+  display: block;
+  margin-bottom: 3px;
+  border: none;
+  box-shadow: none;
+  text-align: left;
+  padding: 8px 11px;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+}
+.preferences nav button[aria-current] {
+  background: var(--accent);
+  color: white;
+}
+.preferences-pane {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  padding: 21px 24px 14px;
+}
+.preferences h2 span {
+  font-weight: 500;
+  color: var(--text-secondary-strong);
+}
+.preferences-pane section {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  overflow: auto;
+  padding: 20px 4px;
+  flex: 1;
+}
+.preferences-pane label:not(.checkbox-label) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.preferences-pane label,
+.preferences-pane button,
+.preferences-pane select {
+  font-size: 13px;
+  font-weight: 500;
+}
+.preferences-pane input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+.preferences-pane section p {
+  font-size: 12px;
+}
+.preferences-pane footer,
+.review-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 9px;
+  border-top: 1px solid var(--separator);
+  padding-top: 14px;
+}
+.preferences-pane > p {
+  padding-block: 10px;
+  max-height: 80px;
+  overflow-y: auto;
+}
+.preferences-pane footer button,
+.review-buttons button {
+  min-width: 76px;
+}
+.conflict-review h3 {
+  margin: 6px 0 12px;
+  overflow-wrap: anywhere;
+}
+.compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.compare > div,
+.hash-dialog code {
+  display: block;
+  padding: 14px;
+  border: 1px solid var(--separator);
+  background: var(--surface-subtle);
+  border-radius: 10px;
+}
+.compare strong {
+  display: block;
+  margin-bottom: 8px;
+}
+.hash-dialog code {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.hash-dialog div button {
+  float: right;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.shortcuts div {
+  display: flex;
+  justify-content: space-between;
+  padding: 7px;
+  border-bottom: 1px solid var(--separator-soft);
+}
+.shortcuts kbd {
+  font: inherit;
+  color: var(--text-secondary-strong);
+}
+@media (max-width: 820px) {
+  .browser-content:has(.inspector) .pane-divider.left {
+    display: none;
+  }
+  .preferences {
+    grid-template-columns: 154px minmax(0, 1fr);
+  }
+  .preferences nav button {
+    padding-inline: 7px;
+  }
+  .mac-toolbar {
+    gap: 6px;
+  }
+}
+@media (max-height: 580px) {
+  .empty-state .empty-app-icon {
+    width: 60px;
+    height: 60px;
+  }
+  .empty-hero {
+    gap: 6px;
+  }
+  .recent-list {
+    max-height: 115px;
+  }
+}
+
+.standalone-settings {
+  width: 100vw;
+  height: 100vh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.standalone-settings .preferences {
+  height: 100vh;
+}
+.standalone-settings .preferences-pane {
+  min-height: 0;
+  min-width: 0;
+}
+.standalone-settings .preferences-pane section {
+  min-height: 0;
+}

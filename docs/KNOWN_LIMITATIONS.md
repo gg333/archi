@@ -1,4 +1,4 @@
-# Archi 0.8.0 known limitations
+# Archi 0.9.0 known limitations
 
 ## Platform and distribution
 
@@ -22,7 +22,13 @@
 ## Tabs and Finder
 
 - Each tab holds its own entry index in memory. Closing unused tabs releases those indexes.
-- Drag-out copies selections to Finder. Direct transfer between archive tabs is unsupported.
+- Row drags copy to Finder. Use Copy to Tab for transfers to open writable ZIP or 7z archives. Transfers create temporary files, respect the extraction limit and leave the original archive intact.
+- Nested archives are read-only and limited by the preview size setting. Extract them to disk for editing or for multi-volume sets.
+- Checksums cover only the opened file. Verify each volume separately using its own published digest.
+- Interactive comparison is limited to 1,000 simultaneous conflicts. Larger sets can use a common policy or a new destination.
+- Space estimates use declared sizes and the available storage at the time of the check. Keep space free on both the destination and the startup disk for staging and recovery records.
+- Recovery covers the installation of one extraction, archive creation or edit at a time. Other apps can see individual files while they are being installed. Earlier successful archives in a batch stay complete.
+- If Archi cannot safely restore a file, it keeps the available copies. Reconnect the original volume at its original location, move any edits you want to keep to a separate folder, then choose **Retry Recovery**. Preserve the reported recovery folder and local record until the issue is resolved. A missing or damaged record can require manual review. Recovery cannot repair lost storage or guarantee durability after power loss.
 - Inspector format labels are based on the filename. Folder counts cover explicit directory entries. Packed size and savings may be unavailable for split archives.
 
 ## Performance and jobs
@@ -46,7 +52,6 @@ Archi validates declared expanded size against a user-configurable limit and ask
 - archive mounting
 - editing files opened or previewed from an archive back into the archive
 - remote URL or cloud-storage browsing
-- automatic updates
 - antivirus or malware classification
 - opening scripts, applications, or executable files directly from an archive
 

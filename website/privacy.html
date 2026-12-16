@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#17191d" media="(prefers-color-scheme: dark)">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="canonical" href="https://gg333.github.io/archi/privacy.html">
-  <link rel="stylesheet" href="assets/styles.css?v=08">
+  <link rel="stylesheet" href="assets/styles.css?v=09">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -30,7 +30,7 @@
         <a href="https://github.com/gg333/archi">GitHub</a>
       </nav>
       <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation menu"><span></span><span></span><span></span></button>
-      <a class="button button-primary header-download" href="https://github.com/gg333/archi/releases/download/v0.8.0/Archi_0.8.0_universal.dmg" data-download-link>Download</a>
+      <a class="button button-primary header-download" href="https://github.com/gg333/archi/releases/download/v0.9.0/Archi_0.9.0_universal.dmg" data-download-link>Download</a>
     </div>
   </header>
 
@@ -42,7 +42,7 @@
           Back to the Archi site
         </a>
         <h1>Privacy statement</h1>
-        <p class="doc-meta"><strong>Effective date:</strong> 16 December 2026 · Archi 0.8.0</p>
+        <p class="doc-meta"><strong>Effective date:</strong> 16 December 2026 · Archi 0.9.0</p>
       </header>
 
       <article class="doc-body">
@@ -98,10 +98,10 @@
           be validated before it is installed. When the destination is on another volume
           than the system temporary folder, staging is a hidden
           <code>.archive-app-extract-…</code> folder beside the destination, so finished
-          files are moved into place rather than written twice. Job-owned temporary data
-          is removed after success, failure, or cancellation, and anything a crashed job
-          left behind is cleaned on startup.
+          files are moved into place rather than written twice. Archi cleans up after each operation and retries interrupted cleanup on startup.
         </p>
+        <p>Recovery records contain local paths, file identities, timestamps and checksums. A hidden <code>.archi-recovery-…</code> folder on the destination can hold originals and extracted files, including decrypted contents. Archi removes recovery data after successful cleanup. Missing drives or conflicting edits can leave copies for you to review.</p>
+        <p>Window layout, appearance and update preferences are stored locally. Nested archives and transfers use temporary copies. Nested archives are excluded from recent history.</p>
         <p>
           Opening or previewing an archived file extracts only that
           regular file to <code>~/Library/Caches/com.nitivar.archi/Previews/</code> inside a
@@ -135,10 +135,7 @@
 
         <h2>Network access and updates</h2>
         <p>
-          Archi 0.8.0 does not contain an automatic updater or network-based archive
-          features. Apple may perform its own Gatekeeper and notarization checks when you
-          download or open a signed application; those checks are provided by macOS, not
-          Archi telemetry.
+          Update checks are off by default. Manual or daily checks contact GitHub for release information. GitHub and its download hosts receive standard request information, including your IP address. If you choose to install an update, Archi downloads the signed package and verifies it locally. Your archives, file names and passwords stay on your Mac. macOS may perform separate Gatekeeper checks.
         </p>
 
         <h2>Third-party software</h2>
@@ -146,10 +143,6 @@
           Archi bundles 7-Zip 26.02 and other open-source dependencies. Their notices and
           license materials are documented in the
           <a href="https://github.com/gg333/archi/blob/main/THIRD_PARTY_NOTICES.md">third-party notices</a>.
-        </p>
-        <p>
-          This statement should be reviewed whenever telemetry, crash reporting, automatic
-          updates, remote files, accounts, or cloud features are introduced.
         </p>
       </article>
     </div>

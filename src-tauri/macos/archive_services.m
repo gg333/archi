@@ -149,3 +149,14 @@ char *archive_app_icon_data_url(const char *key) {
 void archive_app_free_string(char *value) {
   free(value);
 }
+
+// Read Launch Services defaults without requesting or changing associations.
+bool archi_is_default_handler(const char *extension) {
+  @autoreleasepool {
+    UTType *type = [UTType typeWithFilenameExtension:[NSString stringWithUTF8String:extension]];
+    if (!type) return false;
+    NSURL *app = [NSWorkspace.sharedWorkspace URLForApplicationToOpenContentType:type];
+    if (!app) return false;
+    return [[[NSBundle bundleWithURL:app] bundleIdentifier] isEqualToString:NSBundle.mainBundle.bundleIdentifier];
+  }
+}

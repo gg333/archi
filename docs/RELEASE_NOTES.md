@@ -1,3 +1,33 @@
+# Archi 0.9.0 · 16 December 2026
+
+[Development verification and outstanding release checks](QA_0.9.0.md)
+
+## Everyday archive work
+
+- Open an archive inside another archive in a read-only tab. Extract to a folder you choose or copy selected items to an editable ZIP or 7z tab.
+- Use **Copy to Tab** from the contextual menu or drag the selection’s **Copy to Tab** button onto a writable tab. Check the destination folder before copying. The source stays intact.
+- Choose **Archive → Checksums** or press ⇧⌘K to calculate SHA-256 and SHA-512. Paste a trusted digest to compare it, or copy either checksum.
+- Compare sizes and modification dates side by side when files already exist. Choose Replace, Skip or Keep Both per item or for all remaining conflicts.
+- Collapse batch results, stop after the current archive, reveal completed output or retry individual failures. Long jobs can show an estimated remaining time.
+
+## Mac refinements
+
+- Open Settings with ⌘, to configure startup, recent archives, completion, extraction, compression, Finder, appearance, privacy, updates and diagnostics. The Finder section reports the file types for which Archi is the default.
+- Restore the window and adjust sidebar, inspector and column widths by dragging or using the arrow keys. Choose a light, dark or system appearance and one of three row spacings.
+- Press ⌘/ for shortcuts. Keyboard navigation, accessible labels, focus indication and progress announcements have been refined.
+
+## Safety and distribution
+
+- If installation fails partway through extraction, creation or editing, Archi rolls back the changes. After an interruption, the next launch restores unfinished work or finishes cleaning up a completed operation.
+- If the original drive is missing or a file has changed, Archi keeps the available copies and shows **Retry Recovery**. Reconnect the disk and move any edits you want to keep to a separate folder before retrying.
+
+- Archi estimates free space before extraction, creation, previews and archive rewrites. It detects missing destination volumes and checks file identities again before replacing reviewed files.
+- Paging can reuse one sorted view for up to 100,000 entries. Closing a tab releases the cached view.
+- Enable daily update checks in Settings or choose **Archi → Check for Updates**. Installation requires confirmation and a verified signature. Archi verifies packages from the GitHub release feed.
+- Upgrading from 0.8.0 or earlier? Download the universal DMG and replace Archi in Applications. Future updates can be installed from Archi.
+
+---
+
 # Archi 0.8.0 · 16 December 2026
 
 - Use **⌘T** to open one or more archives in tabs, **Control–Tab** to cycle through them and **⌘W** to close the active tab. Test Archive moves to **⇧⌘T**. Drop archives on the tab strip to browse them. Finder’s Browse action now opens all selected archives.

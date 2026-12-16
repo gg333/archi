@@ -58,6 +58,7 @@ pub(crate) struct ShellIntegrationStatus {
     provider_registered: bool,
     document_extensions: usize,
     service_actions: usize,
+    default_extensions: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -164,12 +165,35 @@ impl ShellRequestStore {
     }
 
     pub(crate) fn status(&self) -> ShellIntegrationStatus {
-        ShellIntegrationStatus {
+        let mut result = ShellIntegrationStatus {
             available: cfg!(target_os = "macos"),
             provider_registered: self.0.provider_registered.load(Ordering::Relaxed),
-            document_extensions: if cfg!(target_os = "macos") { 18 } else { 0 },
-            service_actions: if cfg!(target_os = "macos") { 5 } else { 0 },
+            service_actions: 0,
+            document_extensions: 0,
+            default_extensions: vec![],
+        };
+        if let Some(info) = std::env::current_exe()
+            .ok()
+            .and_then(|path| path.parent()?.parent().map(|p| p.join("Info.plist")))
+            .and_then(|path| plist::Value::from_file(path).ok())
+        {
+            let (services, extensions) = bundle_actions(&info);
+            result.service_actions = services;
+            result.document_extensions = extensions.len();
+            #[cfg(target_os = "macos")]
+            for ext in extensions {
+                unsafe extern "C" {
+                    fn archi_is_default_handler(extension: *const std::ffi::c_char) -> bool;
+                }
+                if let Ok(name) = std::ffi::CString::new(ext) {
+                    // SAFETY: the workspace query reads this NUL-terminated extension synchronously.
+                    if unsafe { archi_is_default_handler(name.as_ptr()) } {
+                        result.default_extensions.push(ext.to_owned());
+                    }
+                }
+            }
         }
+        result
     }
 
     fn consume_file(&self, path: &Path) -> Result<ShellRequest, ArchiveError> {
@@ -224,6 +248,42 @@ impl ShellRequestStore {
         }
         Ok(())
     }
+}
+
+// A live provider alone does not imply a correctly packaged service or association.
+fn bundle_actions(info: &plist::Value) -> (usize, Vec<&str>) {
+    use plist::Value;
+    let Some(fields) = info.as_dictionary() else {
+        return (0, vec![]);
+    };
+    let executable = fields.get("CFBundleExecutable").and_then(Value::as_string);
+    let services = fields
+        .get("NSServices")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_dictionary)
+        .filter(|item| {
+            executable.is_some()
+                && item.get("NSPortName").and_then(Value::as_string) == executable
+                && item
+                    .get("NSUserData")
+                    .and_then(Value::as_string)
+                    .is_some_and(|action| ShellAction::parse(action).is_ok())
+        })
+        .count();
+    let extensions = fields
+        .get("CFBundleDocumentTypes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_dictionary)
+        .filter_map(|entry| entry.get("CFBundleTypeExtensions"))
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter_map(Value::as_string)
+        .collect();
+    (services, extensions)
 }
 
 fn validate_request(request: &ShellRequest) -> Result<(), ArchiveError> {
@@ -354,6 +414,27 @@ fn lock_error<T>(_: std::sync::PoisonError<T>) -> ArchiveError {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn status_checks_the_packaged_ports_and_extensions() {
+        let mut info =
+            plist::Value::from_reader_xml(include_bytes!("../Info.plist").as_slice()).unwrap();
+        assert_eq!(super::bundle_actions(&info).0, 0);
+        info.as_dictionary_mut()
+            .unwrap()
+            .insert("CFBundleExecutable".into(), "archive-app".into());
+        assert_eq!(super::bundle_actions(&info).0, 5);
+        let mut types = plist::Dictionary::new();
+        types.insert(
+            "CFBundleTypeExtensions".into(),
+            plist::Value::Array(vec!["zip".into(), "7z".into()]),
+        );
+        info.as_dictionary_mut().unwrap().insert(
+            "CFBundleDocumentTypes".into(),
+            plist::Value::Array(vec![types.into()]),
+        );
+        assert_eq!(super::bundle_actions(&info).1, ["zip", "7z"]);
+    }
+
     use super::*;
 
     #[test]

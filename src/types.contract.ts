@@ -25,6 +25,7 @@ export const archiveDocumentContract = {
   encrypted: false,
   skippedLinks: 0,
   comment: null,
+  nested: false,
   canModify: true,
   volumeCount: 1,
 } satisfies ArchiveDocument;
