@@ -42,7 +42,7 @@ zeroize = "=1.9.1"
 zstd = "=0.14.3"
 
 [dev-dependencies]
-base64 = "=0.22.1"
+base64 = "=0.23.1"
 minisign-verify = "=0.2.5"
 
 [patch.crates-io]
